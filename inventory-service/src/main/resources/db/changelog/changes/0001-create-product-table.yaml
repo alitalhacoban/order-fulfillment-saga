@@ -1,0 +1,43 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0001-create-product-table
+      author: order-fulfillment-saga
+      changes:
+        - createTable:
+            tableName: product
+            columns:
+              - column:
+                  name: id
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_product
+              - column:
+                  name: sku
+                  type: varchar(64)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uk_product_sku
+              - column:
+                  name: name
+                  type: varchar(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: unit_price
+                  type: numeric(19,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: currency
+                  type: char(3)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: available_quantity
+                  type: int
+                  constraints:
+                    nullable: false
+        - sql:
+            sql: ALTER TABLE product ADD CONSTRAINT ck_product_available_quantity_non_negative CHECK (available_quantity >= 0)

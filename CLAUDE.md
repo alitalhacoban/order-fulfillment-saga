@@ -257,7 +257,7 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 - [x] 1.2.1 Kullanılmayan messaging kodunu kaldır, outbox publisher'ı sadeleştir (`MessageType`, kullanılmayan property alanları, `TransactionTemplate` yerine `@Transactional`)
 
 ### Faz 2 — Inventory Service
-- [ ] 2.1 Product/Stock entity'leri, seed data, ürün listeleme endpoint'i
+- [x] 2.1 Product/Stock entity'leri, seed data, ürün listeleme endpoint'i
 - [ ] 2.2 `ReserveStockCommand` consumer; rezervasyon ve reply (concurrency/locking stratejisi onaylanır)
 - [ ] 2.3 `ReleaseStockCommand` (compensation, idempotent)
 
@@ -367,3 +367,7 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 | 2026-12-07 | Sadelik ilkesi (bölüm 2.6): overengineering yok, YAGNI; sektörde yaygın güncel best practice'ler tercih edilir, öneriler en sade seçeneği gösterir | Kullanıcı tercihi: kod sade ve anlaşılır kalmalı, ama eski yöntemlere bağlı kalmadan |
 | 2026-12-07 | Outbox publisher ayarlarının tek kaynağı `application.properties`; `OutboxPublisherProperties`'te `@DefaultValue` yok, yalnızca kodda okunan alanlar (`batch-size`, `max-attempts`, `send-timeout`). Publisher transaction'ı `@Transactional` ile açılır | Varsayılanlar üç yerde tekrar ediyordu; `@Scheduled`/`@ConditionalOnProperty` zaten property'den okur. `@Transactional` + `@Scheduled` proxy üzerinden çalışan yaygın kullanım |
 | 2026-12-07 | Postman: v2.1 JSON tek collection (`postman/order-fulfillment-saga.postman_collection.json`) + `local.postman_environment.json` | Her Postman sürümüne import edilir |
+| 2026-12-07 | Inventory'de ürün ve stok tek tablo: `product` (`id`, `sku` unique, `name`, `unit_price numeric(19,2)`, `currency char(3)`, `available_quantity int`, `CHECK >= 0`); locking 2.2'de | Katalog güncellemesi yok, ayrı stock tablosu bugün ihtiyaç karşılamıyor; rezervasyon kayıtları 2.2'de ayrı tabloda |
+| 2026-12-07 | Ürün fiyatı (`unit_price` + `currency`) inventory'de tutulur | Listeleme sipariş için gereken fiyatı gösterir; 7.2'deki gRPC fiyat sorgusu aynı veriyi kullanır |
+| 2026-12-07 | Seed data her ortamda çalışan Liquibase changeset'i (`0002-seed-products`), sabit UUID'ler: `2222…` SKU-KEYBOARD 10.50/100, `3333…` SKU-MOUSE 5.00/100, `4444…` SKU-MONITOR 199.90/10, `5555…` SKU-HEADSET 49.99/3, `6666…` SKU-WEBCAM 39.00/0 (EUR) | Ek kod yok; Postman sipariş isteğindeki ürün ID'leri gerçek ürünlere karşılık gelir; stoksuz ürün `StockReservationFailed` demosu için |
+| 2026-12-07 | `GET /products` sayfalı: `Pageable` + `PagedModel` (`{content, page}`), varsayılan `size=20`, `sort=sku`; bilinmeyen sort property'si (`PropertyReferenceException`) → 400 ProblemDetail | Spring Data'nın yerleşik, stabil JSON formatı; global serialization ayarı gerektirmez. Hatalı istek 500 dönmez |

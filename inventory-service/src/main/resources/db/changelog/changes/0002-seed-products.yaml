@@ -1,0 +1,110 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0002-seed-products
+      author: order-fulfillment-saga
+      changes:
+        - insert:
+            tableName: product
+            columns:
+              - column:
+                  name: id
+                  value: 22222222-2222-2222-2222-222222222222
+              - column:
+                  name: sku
+                  value: SKU-KEYBOARD
+              - column:
+                  name: name
+                  value: Mechanical Keyboard
+              - column:
+                  name: unit_price
+                  valueNumeric: 10.50
+              - column:
+                  name: currency
+                  value: EUR
+              - column:
+                  name: available_quantity
+                  valueNumeric: 100
+        - insert:
+            tableName: product
+            columns:
+              - column:
+                  name: id
+                  value: 33333333-3333-3333-3333-333333333333
+              - column:
+                  name: sku
+                  value: SKU-MOUSE
+              - column:
+                  name: name
+                  value: Wireless Mouse
+              - column:
+                  name: unit_price
+                  valueNumeric: 5.00
+              - column:
+                  name: currency
+                  value: EUR
+              - column:
+                  name: available_quantity
+                  valueNumeric: 100
+        - insert:
+            tableName: product
+            columns:
+              - column:
+                  name: id
+                  value: 44444444-4444-4444-4444-444444444444
+              - column:
+                  name: sku
+                  value: SKU-MONITOR
+              - column:
+                  name: name
+                  value: 27-inch Monitor
+              - column:
+                  name: unit_price
+                  valueNumeric: 199.90
+              - column:
+                  name: currency
+                  value: EUR
+              - column:
+                  name: available_quantity
+                  valueNumeric: 10
+        - insert:
+            tableName: product
+            columns:
+              - column:
+                  name: id
+                  value: 55555555-5555-5555-5555-555555555555
+              - column:
+                  name: sku
+                  value: SKU-HEADSET
+              - column:
+                  name: name
+                  value: USB Headset
+              - column:
+                  name: unit_price
+                  valueNumeric: 49.99
+              - column:
+                  name: currency
+                  value: EUR
+              - column:
+                  name: available_quantity
+                  valueNumeric: 3
+        - insert:
+            tableName: product
+            columns:
+              - column:
+                  name: id
+                  value: 66666666-6666-6666-6666-666666666666
+              - column:
+                  name: sku
+                  value: SKU-WEBCAM
+              - column:
+                  name: name
+                  value: HD Webcam
+              - column:
+                  name: unit_price
+                  valueNumeric: 39.00
+              - column:
+                  name: currency
+                  value: EUR
+              - column:
+                  name: available_quantity
+                  valueNumeric: 0

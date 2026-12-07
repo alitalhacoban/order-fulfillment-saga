@@ -122,10 +122,24 @@ curl -i -X POST http://localhost:8081/orders -H 'Content-Type: application/json'
 }'
 ```
 
+### Inventory Service (`http://localhost:8082`)
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/products` | Lists products with price and available stock. Paged: `page`, `size` (default `20`), `sort` (default `sku`) |
+
+```bash
+curl -i 'http://localhost:8082/products?page=0&size=20&sort=sku'
+```
+
+The database is seeded with five sample products (EUR). Their ids are fixed, so the order example above
+(`22222222-…`, `33333333-…`) refers to real products; `SKU-WEBCAM` (`66666666-…`) has no stock.
+
 Errors are returned as RFC 7807 `application/problem+json`; validation errors list the failing fields in `errors`.
+An unknown `sort` property returns `400`.
 
 ### Postman
 
 Import `postman/order-fulfillment-saga.postman_collection.json` and `postman/local.postman_environment.json`,
 then select the `order-fulfillment-saga (local)` environment. **Create Order** stores the new id in `orderId`
-for **Get Order**.
+for **Get Order**. **List Products** shows the seeded products and their stock.
