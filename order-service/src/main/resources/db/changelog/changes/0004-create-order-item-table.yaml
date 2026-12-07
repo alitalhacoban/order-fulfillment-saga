@@ -1,0 +1,43 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0004-create-order-item-table
+      author: order-fulfillment-saga
+      changes:
+        - createTable:
+            tableName: order_item
+            columns:
+              - column:
+                  name: id
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_order_item
+              - column:
+                  name: order_id
+                  type: uuid
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_order_item_orders
+                    references: orders(id)
+                    deleteCascade: true
+              - column:
+                  name: product_id
+                  type: uuid
+                  constraints:
+                    nullable: false
+              - column:
+                  name: quantity
+                  type: int
+                  constraints:
+                    nullable: false
+              - column:
+                  name: unit_price
+                  type: numeric(19,2)
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: order_item
+            indexName: idx_order_item_order_id
+            columns:
+              - column:
+                  name: order_id

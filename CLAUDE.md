@@ -244,7 +244,7 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 - [x] 0.5 `order-service`: Inbox / idempotent consumer altyapısı (+ test)
 
 ### Faz 1 — Order Service
-- [ ] 1.1 Order entity, Liquibase changeset'leri, repository
+- [x] 1.1 Order entity, Liquibase changeset'leri, repository
 - [ ] 1.2 `POST /orders`, `GET /orders/{id}`; sipariş ve outbox kaydı aynı transaction'da + Postman
 
 ### Faz 2 — Inventory Service
@@ -344,3 +344,8 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 | 2026-12-07 | Inbox dedup: native `INSERT ... ON CONFLICT (message_id) DO NOTHING`, 0 satır = duplicate | Atomik, eşzamanlı teslimlerde güvenli (ikinci tx unique index'te bekler); exception yok, tx rollback-only olmaz |
 | 2026-12-07 | Consumer API: `InboxProcessor.process(record, payloadType, handler)` tek transaction'da header→envelope dönüşümü, inbox kaydı ve handler'ı çalıştırır; bozuk header/payload `InvalidMessageException` (retry/DLT 5.4) | Dedup unutulamaz; handler'ın outbox yazımı inbox kaydıyla atomik |
 | 2026-12-07 | Kafka consumer: `group-id=${spring.application.name}`, `auto-offset-reset=earliest`, `enable-auto-commit=false` | İlk açılışta mesaj kaçmaz; idempotency sayesinde tekrar okumak güvenli |
+| 2026-12-07 | Sipariş modeli iki tablo: `orders` (`order` SQL'de rezerve) + `order_item` (FK, on delete cascade); JPA'da `@OneToMany` cascade ALL + orphanRemoval | İlişkisel ve sorgulanabilir; kalem bazlı command üretmek kolay |
+| 2026-12-07 | `OrderStatus` taslağın tamamıyla eklendi (`PENDING, STOCK_RESERVED, PAID, CONFIRMED, CANCELLING, CANCELLED`); kesin state machine 5.1'de | Kullanıcı tercihi: model baştan tam görünür; kolon varchar, değişiklik migration gerektirmez |
+| 2026-12-07 | `orders`'ta `@Version` (optimistic locking); `created_at`/`updated_at` `Clock` ile manuel set edilir | Saga reply'ları aynı siparişi eşzamanlı güncelleyebilir; zaman testte deterministik, outbox/inbox ile tutarlı |
+| 2026-12-07 | Para birimi sipariş seviyesinde (`orders.currency char(3)`, `total_amount numeric(19,2)`); `order_item.unit_price numeric(19,2)` currency'siz | Karışık para birimli sipariş imkânsız; ödeme tek tutar/tek currency |
+| 2026-12-07 | Entity ID'leri uygulamada (`UUID.randomUUID()`) üretilir; version alanı wrapper `Long` | Spring Data `isNew` kararını version'dan verir, yeni kayıtta gereksiz merge/SELECT olmaz |
