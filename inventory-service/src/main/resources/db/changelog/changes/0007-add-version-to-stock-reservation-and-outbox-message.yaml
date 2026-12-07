@@ -1,0 +1,23 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0007-add-version-to-stock-reservation-and-outbox-message
+      author: order-fulfillment-saga
+      changes:
+        - addColumn:
+            tableName: stock_reservation
+            columns:
+              - column:
+                  name: version
+                  type: bigint
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+        - addColumn:
+            tableName: outbox_message
+            columns:
+              - column:
+                  name: version
+                  type: bigint
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false

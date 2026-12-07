@@ -96,7 +96,26 @@ class OutboxIntegrationTest {
 
         assertThat(columns).containsExactlyInAnyOrder(
                 "id", "aggregate_type", "aggregate_id", "correlation_id", "topic", "event_type", "payload",
-                "status", "attempt_count", "last_error", "created_at", "published_at");
+                "status", "attempt_count", "last_error", "version", "created_at", "published_at");
+    }
+
+    @Test
+    void save_newMessage_persistsSameInstanceWithInitialVersion() {
+        OutboxMessage message = new OutboxMessage();
+        message.setId(UUID.randomUUID());
+        message.setAggregateType("Order");
+        message.setAggregateId(UUID.randomUUID());
+        message.setCorrelationId(UUID.randomUUID());
+        message.setTopic("test.topic");
+        message.setEventType("SamplePayload");
+        message.setPayload("{}");
+        message.setStatus(OutboxStatus.PENDING);
+        message.setCreatedAt(Instant.now());
+
+        OutboxMessage saved = outboxMessageRepository.saveAndFlush(message);
+
+        assertThat(saved).isSameAs(message);
+        assertThat(saved.getVersion()).isZero();
     }
 
     @Test

@@ -1,0 +1,14 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0005-add-version-to-outbox-message
+      author: order-fulfillment-saga
+      changes:
+        - addColumn:
+            tableName: outbox_message
+            columns:
+              - column:
+                  name: version
+                  type: bigint
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false

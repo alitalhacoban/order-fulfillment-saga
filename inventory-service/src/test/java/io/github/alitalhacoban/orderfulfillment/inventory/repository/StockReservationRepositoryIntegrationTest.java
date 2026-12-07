@@ -46,7 +46,7 @@ class StockReservationRepositoryIntegrationTest {
                 String.class);
 
         assertThat(columns).containsExactlyInAnyOrder(
-                "id", "order_id", "product_id", "quantity", "created_at", "released_at");
+                "id", "order_id", "product_id", "quantity", "version", "created_at", "released_at");
     }
 
     @Test
@@ -63,6 +63,16 @@ class StockReservationRepositoryIntegrationTest {
                 status -> stockReservationRepository.findByOrderIdAndReleasedAtIsNull(orderId));
 
         assertThat(found).extracting(StockReservation::getId).containsExactly(active.getId());
+    }
+
+    @Test
+    void save_newReservation_persistsSameInstanceWithInitialVersion() {
+        StockReservation reservation = StockReservation.create(UUID.randomUUID(), KEYBOARD_ID, 1, Instant.now());
+
+        StockReservation saved = stockReservationRepository.saveAndFlush(reservation);
+
+        assertThat(saved).isSameAs(reservation);
+        assertThat(saved.getVersion()).isZero();
     }
 
     @Test
