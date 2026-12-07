@@ -78,3 +78,27 @@ docker compose up -d --wait
 | `shipping-db` | `localhost:5436` | |
 
 Stop with `docker compose down` (data is kept in named volumes); add `-v` to wipe all data.
+
+### Running a Service
+
+Each service reads its database credentials from the root `.env` file
+(`spring.config.import=optional:file:.env[.properties]`), so no extra IDE setup is needed once the
+infrastructure is up:
+
+```bash
+./mvnw -pl order-service spring-boot:run
+```
+
+All services can run at the same time; each has its own HTTP port (override with `SERVER_PORT`):
+
+| Service | HTTP port |
+|---|---|
+| `order-service` | `8081` |
+| `inventory-service` | `8082` |
+| `payment-service` | `8083` |
+| `shipping-service` | `8084` |
+
+Port `8080` is reserved for the planned `api-gateway`.
+
+Real environment variables take precedence over `.env`. The host and port default to the Compose mapping
+and can be overridden with `<SERVICE>_DB_HOST` / `<SERVICE>_DB_PORT` (e.g. `ORDER_DB_PORT`).

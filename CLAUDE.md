@@ -234,6 +234,8 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 - [x] 0.1 Spring Initializr ile ayrı ayrı oluşturulmuş servisleri (`order`, `inventory`, `payment`, `shipping`) root parent POM altında multi-module yapıya dönüştür: ortak sürüm/bağımlılık yönetimini parent'a taşı, tek Maven wrapper bırak, `.editorconfig` ve README iskeletini ekle (sürümler burada onaylanır)
 - [x] 0.1.1 Servis seviyesindeki artık Maven wrapper, `.gitignore`/`.gitattributes` ve `HELP.md` dosyalarını kaldır; `.idea/`'yı git takibinden çıkar
 - [x] 0.2 `docker-compose.yml`: Kafka (KRaft) + Kafka UI + PostgreSQL container'ları
+- [x] 0.2.1 Servislerin lokal DB bağlantı konfigürasyonu (root `.env`'den datasource)
+- [x] 0.2.2 Servislere ayrı HTTP portları (eşzamanlı çalışma) + `spring.jpa.open-in-view=false`
 - [x] 0.3 `common-events`: mesaj zarfı, header standardı, topic isimlendirme
 - [ ] 0.4 `common-messaging`: Outbox entity + polling publisher altyapısı (+ Testcontainers testi)
 - [ ] 0.5 `common-messaging`: Inbox / idempotent consumer altyapısı (+ test)
@@ -328,3 +330,6 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 | 2026-12-07 | `eventType` değeri sade sözleşme adı (`ReserveStockCommand`), Java FQCN değil | Okunaklı; paket refactor'ı sözleşmeyi kırmaz |
 | 2026-12-07 | `common-events` framework'ten bağımsız (Kafka/Spring yok); somut command/reply/event DTO'ları onları kullanan adımda eklenir | Kullanılmayan kod eklenmez; alanlar ilgili adımda netleşir. Header ↔ envelope eşlemesi `common-messaging`'de (0.4) |
 | 2026-12-07 | Koda yorum satırı eklenmez (`//`, `/* */`, Javadoc dahil) | Kullanıcı tercihi; kod isimlendirmeyle kendini açıklamalı |
+| 2026-12-07 | Servisler DB bilgilerini root `.env`'den `spring.config.import=optional:file:.env[.properties]` (ve `../.env`) ile okur; host/port `<SERVICE>_DB_HOST`/`_PORT` ile override edilebilir, varsayılanlar compose portları | Compose ile tek kaynak, IDE'de ek ayar yok; sırlar repoya girmez, gerçek env var'lar önceliklidir |
+| 2026-12-07 | HTTP portları: order 8081, inventory 8082, payment 8083, shipping 8084 (notification ileride 8085); 8080 api-gateway'e ayrılır. `SERVER_PORT` ile override edilebilir | Servisler lokalde aynı anda çalışabilir; dış giriş noktası alışılmış portta kalır |
+| 2026-12-07 | `spring.jpa.open-in-view=false` (tüm servisler) | Lazy loading view katmanına sızmaz, DB bağlantısı request boyunca tutulmaz; entity'ler zaten controller'dan dışarı çıkmaz |
