@@ -1,0 +1,297 @@
+# CLAUDE.md — order-fulfillment-saga
+
+Bu dosya, Claude Code'un bu repoda nasıl çalışacağını tanımlar. Her oturumun başında okunmalı ve kurallarına uyulmalıdır.
+
+---
+
+## 1. Proje Özeti
+
+Kullanıcının sipariş oluşturduğu, stokların rezerve edildiği, ödemenin alındığı ve kargo sürecinin başlatıldığı, **microservice** mimarisinde bir sipariş karşılama (order fulfillment) sistemi.
+
+Projenin öğrenme ve portföy hedefleri:
+- **Saga Orchestration** ile dağıtık transaction yönetimi ve compensation akışları
+- **Transactional Outbox** ve **Inbox (idempotent consumer)** pattern'leri ile güvenilir mesajlaşma
+- Kafka ile event-driven iletişim, gRPC ile senkron sorgular
+- Production kalitesine yakın, adım adım ve test edilerek ilerleyen bir kod tabanı
+
+---
+
+## 2. Çalışma Kuralları (EN ÖNEMLİ BÖLÜM)
+
+### 2.1 Önce onay, sonra kod
+- **Hiçbir adıma onay almadan başlama.** Her adımın başında şu formatta bir plan sun ve onay bekle:
+  1. Adımın amacı
+  2. Oluşturulacak / değişecek dosyalar
+  3. Uygulama yaklaşımı
+  4. Bu adımda verilmesi gereken kararlar (varsa)
+  5. Yazılacak testler
+- Plan onaylanmadan dosya oluşturma, değiştirme ya da bağımlılık ekleme.
+
+### 2.2 Karara bağlanmamış her konuda sor
+Bu dosyada karara bağlanmamış her konuda **kendi başına seçim yapma, sor**. Bu kural şunları da kapsar:
+- Yeni bir kütüphane / bağımlılık eklemek ya da bir sürüm seçmek
+- Yeni bir pattern, katman ya da modül eklemek
+- Topic, tablo, endpoint ve event isimlendirmeleri (bölüm 4'teki konvansiyonlar dışında kalanlar)
+- Hata yönetimi, retry ve timeout stratejileri
+- Bölüm 9'daki "Açık Kararlar" listesinde yer alan her şey
+
+Soru sorarken: **2–4 seçenek**, her biri için kısa trade-off ve gerekçeli **bir öneri** sun.
+
+### 2.3 Bir adım = bir commit
+- Roadmap'teki (bölüm 8) her adım tek bir commit olarak tamamlanır.
+- Adım bittiğinde sırasıyla:
+  1. `mvn clean verify` çalıştır; build ve testler yeşil olmalı.
+  2. Yapılanları kısaca özetle.
+  3. Roadmap'te adımı `[x]` olarak işaretle.
+  4. **Tek satırlık** bir Conventional Commits mesajı öner (ör. `feat(order): add order creation endpoint with outbox`). Body ya da footer ekleme.
+- **`git commit` ve `git push` komutlarını asla çalıştırma.** Commit ve push işlemlerini kullanıcı kendisi yapar. `git add`, `git reset`, branch oluşturma gibi repo durumunu değiştiren git komutları da çalıştırılmaz; `git status` ve `git diff` gibi salt okunur komutlar serbesttir.
+- Adım sırasında kapsam dışı bir ihtiyaç fark edersen kendin çözme; not al ve ayrı bir adım olarak öner.
+
+### 2.4 Kararları kayıt altına al
+Onaylanan her yeni karar, bölüm 10'daki **Karar Günlüğü**ne tarih ve kısa gerekçeyle eklenir. Bölüm 9'dan karara bağlanan madde oradan kaldırılır.
+
+### 2.5 Dil
+- Claude Code ile iletişim: **Türkçe**
+- Kod, identifier, commit mesajı, README, kod içi yorumlar: **İngilizce**
+- `docs/` altındaki iç dokümantasyon: Türkçe; yaygın İngilizce yazılım terimleri (bug, debug, commit, event vb.) çevrilmez.
+
+---
+
+## 3. Tech Stack (Karara Bağlanmış)
+
+| Alan | Seçim |
+|---|---|
+| Dil | Java 21 |
+| Framework | Spring Boot 4.1.x (Spring Framework 7), Spring Cloud 2025.1.x |
+| Build | Maven, multi-module monorepo |
+| Veritabanı | PostgreSQL, **servis başına ayrı container** (database-per-service) |
+| Migration | Liquibase |
+| Veri erişimi | Spring Data JPA (outbox/lock sorguları için native query kullanılabilir) |
+| Messaging | Apache Kafka (KRaft mode) |
+| Event formatı | JSON string (`StringSerializer` / `StringDeserializer`, JSON dönüşümü ObjectMapper ile manuel) |
+| Senkron iletişim | gRPC |
+| Saga | Orchestration (orchestrator, Order Service içinde) |
+| Outbox yayınlama | Polling publisher (`@Scheduled` + `FOR UPDATE SKIP LOCKED`) |
+| Servis içi mimari | Layered (Controller → Service → Repository) |
+| API Gateway | Spring Cloud Gateway |
+| Auth | Keycloak (JWT) |
+| Ödeme | Mock payment provider |
+| Test | JUnit 5 + Mockito (unit), Testcontainers (integration) |
+| Konfigürasyon | `application.properties` |
+| Lokal ortam | Docker Compose |
+| Observability | Şimdilik kapsam dışı |
+
+> Spring Boot 4 varsayılan olarak Jackson 3 kullanır (`tools.jackson.*`); annotation'lar `com.fasterxml.jackson.annotation` paketinde kalır. Kesin sürümler (Spring Cloud release train, gRPC starter vb.) adım 0.1'de önerilip onaylanacaktır.
+
+---
+
+## 4. Mimari
+
+### 4.1 Servisler
+
+| Servis | Sorumluluk | DB |
+|---|---|---|
+| `api-gateway` | Tek giriş noktası, routing, JWT doğrulama | — |
+| `order-service` | Sipariş yaşam döngüsü + **Saga Orchestrator** | `order-db` |
+| `inventory-service` | Ürün/stok, rezervasyon ve rezervasyonun serbest bırakılması | `inventory-db` |
+| `payment-service` | Mock ödeme alma ve iade | `payment-db` |
+| `shipping-service` | Kargo kaydı oluşturma ve iptali | `shipping-db` |
+| `notification-service` | Sipariş durum değişikliklerinde bildirim | `notification-db` |
+
+Ortak modüller (kesin yapı adım 0.1'de onaylanacak):
+- `common-events`: Kafka command/reply/event sözleşmeleri (DTO'lar)
+- `common-messaging`: Outbox, Inbox ve Kafka altyapı kodu
+- `grpc-contracts`: `.proto` dosyaları ve üretilen stub'lar
+
+### 4.2 Saga Akışı (Orchestration)
+
+Happy path:
+```
+POST /orders
+  → Order: PENDING            → ReserveStockCommand      → inventory
+  ← StockReserved             → ProcessPaymentCommand    → payment
+  ← PaymentCompleted          → CreateShipmentCommand    → shipping
+  ← ShipmentCreated           → Order: CONFIRMED (+ OrderConfirmed event → notification)
+```
+
+Compensation senaryoları:
+| Hata | Compensation | Sonuç |
+|---|---|---|
+| `StockReservationFailed` | — | `CANCELLED` |
+| `PaymentFailed` | `ReleaseStockCommand` | `CANCELLED` |
+| `ShipmentFailed` | `RefundPaymentCommand` → `ReleaseStockCommand` | `CANCELLED` |
+
+- Order state machine'in kesin durumları adım 5.1'de onaylanacak. Önerilen taslak: `PENDING → STOCK_RESERVED → PAID → CONFIRMED`, hata durumunda `CANCELLING → CANCELLED`.
+- Her saga adımı ve state geçişi DB'de kalıcı tutulur. Orchestrator stateless'tır, durumu DB'den okur.
+- Compensation command'ları idempotent olmalıdır (aynı `ReleaseStock` iki kez gelirse stok iki kez artmamalı).
+
+### 4.3 Transactional Outbox
+
+- İş verisi ve outbox kaydı **aynı DB transaction'ında** yazılır. Servis kodu Kafka'ya asla doğrudan publish etmez.
+- Önerilen tablo yapısı: `id (UUID)`, `aggregate_type`, `aggregate_id`, `event_type`, `payload (jsonb)`, `status`, `attempt_count`, `created_at`, `published_at`.
+- Polling publisher:
+  - `@Scheduled` ile batch halinde okur, `SELECT ... FOR UPDATE SKIP LOCKED` kullanır (birden fazla instance güvenli çalışır).
+  - Kafka producer: `acks=all`, `enable.idempotence=true`.
+  - Mesaj key'i = `aggregate_id`; aynı siparişin mesajları aynı partition'da sıralı kalır.
+  - Başarılı gönderimde kayıt `PUBLISHED` olarak işaretlenir. Temizleme ya da arşivleme stratejisi açık karardır.
+
+### 4.4 Inbox / Idempotent Consumer
+
+- Teslim garantisi **at-least-once**'tır; tüm consumer'lar idempotent olmalıdır.
+- Her consumer, işlenen `messageId`'yi bir `inbox` (processed_messages) tablosuna iş verisiyle **aynı transaction'da** yazar. Duplicate mesaj atlanır.
+
+### 4.5 Kafka Mesaj Standardı
+
+- Değer: JSON string. Header'lar: `messageId`, `correlationId` (sagaId/orderId), `eventType`, `occurredAt`.
+- Mesaj tipleri:
+  - **Command**: orchestrator'dan servise ("şunu yap")
+  - **Reply**: servisten orchestrator'a ("yaptım / yapamadım")
+  - **Event**: domain'de olan bir olay (ör. notification için `OrderConfirmed`)
+- Topic isimlendirme konvansiyonu adım 0.3'te onaylanacak.
+
+### 4.6 gRPC
+
+- Yalnızca **senkron okuma** ihtiyaçları için kullanılır (ör. sipariş öncesi stok/ürün bilgisi sorgusu).
+- Saga adımları ve state değiştiren işlemler **gRPC ile yapılmaz**, Kafka üzerinden yürür.
+- Hangi çağrıların gRPC olacağı adım 7.1'de onaylanacak.
+
+---
+
+## 5. Kod Konvansiyonları
+
+### 5.1 Paket yapısı (Layered)
+```
+com.<groupId>.<service>
+ ├── controller     # REST controller'lar
+ ├── grpc           # gRPC server/client
+ ├── service        # iş mantığı
+ ├── saga           # (yalnızca order-service) orchestrator ve state machine
+ ├── repository
+ ├── entity
+ ├── dto            # request/response DTO'ları
+ ├── messaging      # Kafka listener'ları ve outbox yazımı
+ ├── mapper
+ ├── config
+ └── exception
+```
+
+### 5.2 DTO kuralları
+Tüm DTO'larda (REST request/response ve Kafka mesajları):
+- Sınıf seviyesinde `@JsonInclude(JsonInclude.Include.NON_NULL)`
+- **Her alanda** `@JsonProperty`
+- Immutable olabilenler için `record` tercih edilir; Lombok kullanımı adım 0.1'de onaylanacak.
+
+### 5.3 Genel
+- Entity'ler controller'dan dışarı sızmaz; mapping `mapper` katmanında yapılır.
+- Para tutarları `BigDecimal` + para birimi alanı ile tutulur, `double` kullanılmaz.
+- ID'ler UUID'dir.
+- Global exception handling `@RestControllerAdvice` ile yapılır; hata yanıtı formatı tek tiptir (RFC 7807 `ProblemDetail` önerilir, onay gerekir).
+- Konfigürasyon `application.properties` ile yönetilir (YAML kullanılmaz; profile'a özel dosyalar `application-<profile>.properties`). Sırlar ortam değişkeninden okunur, repoya commit edilmez.
+- Her DB şeması değişikliği bir Liquibase changeset'tir. Mevcut changeset'ler değiştirilmez, yenisi eklenir.
+
+---
+
+## 6. Test Kuralları
+
+- Her adım kendi testleriyle birlikte commit'lenir; test olmadan adım tamamlanmış sayılmaz.
+- **Unit test:** JUnit 5 + Mockito; service ve saga mantığı mutlaka test edilir.
+- **Integration test:** Testcontainers (PostgreSQL + Kafka). Outbox yayınlama, inbox idempotency ve Liquibase migration'ları gerçek container ile test edilir.
+- Compensation senaryoları için de test yazılır.
+- Test isimlendirme: `methodName_condition_expectedResult` ya da `@DisplayName` (adım 0.1'de onaylanacak).
+
+---
+
+## 7. Lokal Ortam ve Araçlar
+
+- `docker-compose.yml`: Kafka (KRaft), Kafka UI, servis başına PostgreSQL, Keycloak.
+- Her servis için `README` altında çalıştırma talimatı tutulur.
+- **Postman collection** `postman/` klasöründe tutulur ve **her endpoint değişikliğinde aynı commit içinde güncellenir** (Keycloak token alma isteği dahil).
+
+---
+
+## 8. Roadmap
+
+Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla değiştirilebilir.
+
+### Faz 0 — Temel
+- [ ] 0.1 Spring Initializr ile ayrı ayrı oluşturulmuş servisleri (`order`, `inventory`, `payment`, `shipping`) root parent POM altında multi-module yapıya dönüştür: ortak sürüm/bağımlılık yönetimini parent'a taşı, tek Maven wrapper bırak, `.editorconfig` ve README iskeletini ekle (sürümler burada onaylanır)
+- [ ] 0.2 `docker-compose.yml`: Kafka (KRaft) + Kafka UI + PostgreSQL container'ları
+- [ ] 0.3 `common-events`: mesaj zarfı, header standardı, topic isimlendirme
+- [ ] 0.4 `common-messaging`: Outbox entity + polling publisher altyapısı (+ Testcontainers testi)
+- [ ] 0.5 `common-messaging`: Inbox / idempotent consumer altyapısı (+ test)
+
+### Faz 1 — Order Service
+- [ ] 1.1 Order entity, Liquibase changeset'leri, repository
+- [ ] 1.2 `POST /orders`, `GET /orders/{id}`; sipariş ve outbox kaydı aynı transaction'da + Postman
+
+### Faz 2 — Inventory Service
+- [ ] 2.1 Product/Stock entity'leri, seed data, ürün listeleme endpoint'i
+- [ ] 2.2 `ReserveStockCommand` consumer; rezervasyon ve reply (concurrency/locking stratejisi onaylanır)
+- [ ] 2.3 `ReleaseStockCommand` (compensation, idempotent)
+
+### Faz 3 — Payment Service
+- [ ] 3.1 Mock payment provider (başarılı / başarısız / gecikmeli senaryolar; tetikleme yöntemi onaylanır)
+- [ ] 3.2 `ProcessPaymentCommand` ve `RefundPaymentCommand` consumer'ları
+
+### Faz 4 — Shipping Service
+- [ ] 4.1 Shipment entity, `CreateShipmentCommand` consumer
+- [ ] 4.2 `CancelShipmentCommand` (gerekirse)
+
+### Faz 5 — Saga Orchestrator
+- [ ] 5.1 Order state machine ve saga state persistence
+- [ ] 5.2 Happy path uçtan uca (reply consumer'ları + command gönderimi)
+- [ ] 5.3 Compensation akışları
+- [ ] 5.4 Timeout, retry ve DLT stratejisi
+
+### Faz 6 — Dayanıklılık
+- [ ] 6.1 Outbox temizleme/arşivleme, publisher hata yönetimi
+- [ ] 6.2 Eşzamanlılık testleri (aynı ürüne paralel siparişler)
+
+### Faz 7 — gRPC
+- [ ] 7.1 `grpc-contracts` modülü ve `.proto` tanımları
+- [ ] 7.2 Inventory gRPC server + Order gRPC client
+
+### Faz 8 — API Gateway
+- [ ] 8.1 Spring Cloud Gateway routing
+
+### Faz 9 — Güvenlik
+- [ ] 9.1 Keycloak realm/client ayarları (docker-compose'a import)
+- [ ] 9.2 Gateway'de JWT doğrulama (+ servis seviyesi yaklaşımı onaylanır)
+
+### Faz 10 — Notification Service
+- [ ] 10.1 Order event'lerini dinleme ve bildirim (kanal onaylanır)
+
+### Faz 11 — Kapanış
+- [ ] 11.1 README: mimari diyagram, saga akışı, çalıştırma rehberi
+- [ ] 11.2 Postman collection son hali, uçtan uca demo senaryoları
+
+---
+
+## 9. Açık Kararlar (İlgili adımda sorulacak)
+
+| Konu | Öneri | Adım |
+|---|---|---|
+| groupId / base package | `io.github.<kullanıcı>.orderfulfillment` | 0.1 |
+| Lombok kullanımı | Entity'lerde sınırlı, DTO'larda `record` | 0.1 |
+| Virtual threads (`spring.threads.virtual.enabled`) | Açık | 0.1 |
+| Kafka topic isimlendirme | `<service>.<command\|reply\|event>.v1` | 0.3 |
+| Ortak modül mü, servis başına kopya mı (outbox/inbox) | Ortak modül | 0.4 |
+| Hata yanıt formatı | `ProblemDetail` (RFC 7807) | 1.2 |
+| Stok rezervasyonunda locking | Optimistic locking (`@Version`) + retry | 2.2 |
+| Mock ödeme senaryosu tetikleme | Tutar ya da özel alan bazlı deterministik kural | 3.1 |
+| Saga timeout yönetimi | Scheduled timeout checker | 5.4 |
+| Retry / DLT | Spring Kafka `DefaultErrorHandler` + DLT | 5.4 |
+| Outbox kayıt temizleme | Belirli süre sonra silme job'u | 6.1 |
+| Servis seviyesinde JWT doğrulama | Yalnızca gateway mi, her servis resource server mı | 9.2 |
+| Bildirim kanalı | Log + DB kaydı (mock e-posta) | 10.1 |
+
+---
+
+## 10. Karar Günlüğü
+
+| Tarih | Karar | Gerekçe |
+|---|---|---|
+| 2026-12-07 | Tech stack ve mimari (bölüm 3) belirlendi | Proje başlangıç tercihleri |
+| 2026-12-07 | Repo adı: `order-fulfillment-saga` | Tanımlayıcı, GitHub aramasında kolay bulunur |
+| 2026-12-07 | Commit ve push kullanıcı tarafından yapılır; Claude Code yalnızca tek satırlık Conventional Commits mesajı önerir | Git geçmişi üzerinde tam kontrol kullanıcıda kalır |
+| 2026-12-07 | Konfigürasyon formatı: `application.properties` | Kullanıcı tercihi |
