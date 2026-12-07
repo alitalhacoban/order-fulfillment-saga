@@ -108,10 +108,11 @@ Onaylanan her yeni karar, bölüm 10'daki **Karar Günlüğü**ne tarih ve kısa
 | `shipping-service` | Kargo kaydı oluşturma ve iptali | `shipping-db` |
 | `notification-service` | Sipariş durum değişikliklerinde bildirim | `notification-db` |
 
-Ortak modüller (kesin yapı adım 0.1'de onaylanacak):
+Ortak modüller:
 - `common-events`: Kafka command/reply/event sözleşmeleri (DTO'lar)
-- `common-messaging`: Outbox, Inbox ve Kafka altyapı kodu
 - `grpc-contracts`: `.proto` dosyaları ve üretilen stub'lar
+
+Outbox ve Inbox altyapısı ortak modülde değil, **her serviste ayrı kopya** olarak tutulur (servisin `entity`/`repository`/`messaging`/`mapper`/`config` paketlerinde). İlk implementasyon `order-service`'tedir; diğer servisler ilk ihtiyaç duydukları adımda kopyalar.
 
 ### 4.2 Saga Akışı (Orchestration)
 
@@ -138,12 +139,14 @@ Compensation senaryoları:
 ### 4.3 Transactional Outbox
 
 - İş verisi ve outbox kaydı **aynı DB transaction'ında** yazılır. Servis kodu Kafka'ya asla doğrudan publish etmez.
-- Önerilen tablo yapısı: `id (UUID)`, `aggregate_type`, `aggregate_id`, `event_type`, `payload (jsonb)`, `status`, `attempt_count`, `created_at`, `published_at`.
+- Tablo `outbox_message`: `id (UUID, = messageId)`, `aggregate_type`, `aggregate_id`, `correlation_id`, `topic`, `event_type`, `payload (jsonb)`, `status (PENDING|PUBLISHED|FAILED)`, `attempt_count`, `last_error`, `created_at (= occurredAt)`, `published_at`.
+- Yazım `OutboxWriter.save(...)` ile yapılır; `Propagation.MANDATORY` sayesinde çağıranın transaction'ı zorunludur.
 - Polling publisher:
   - `@Scheduled` ile batch halinde okur, `SELECT ... FOR UPDATE SKIP LOCKED` kullanır (birden fazla instance güvenli çalışır).
   - Kafka producer: `acks=all`, `enable.idempotence=true`.
   - Mesaj key'i = `aggregate_id`; aynı siparişin mesajları aynı partition'da sıralı kalır.
-  - Başarılı gönderimde kayıt `PUBLISHED` olarak işaretlenir. Temizleme ya da arşivleme stratejisi açık karardır.
+  - Başarılı gönderimde kayıt `PUBLISHED` olarak işaretlenir. Hata durumunda `attempt_count` artar ve `last_error` yazılır; `outbox.publisher.max-attempts` (varsayılan 5) aşılınca kayıt `FAILED` olur ve bir daha denenmez. Temizleme ya da arşivleme stratejisi ve FAILED kayıtların kurtarılması açık karardır (6.1).
+  - Ayarlar: `outbox.publisher.enabled`, `poll-interval`, `batch-size`, `max-attempts`, `send-timeout`.
 
 ### 4.4 Inbox / Idempotent Consumer
 
@@ -237,8 +240,8 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 - [x] 0.2.1 Servislerin lokal DB bağlantı konfigürasyonu (root `.env`'den datasource)
 - [x] 0.2.2 Servislere ayrı HTTP portları (eşzamanlı çalışma) + `spring.jpa.open-in-view=false`
 - [x] 0.3 `common-events`: mesaj zarfı, header standardı, topic isimlendirme
-- [ ] 0.4 `common-messaging`: Outbox entity + polling publisher altyapısı (+ Testcontainers testi)
-- [ ] 0.5 `common-messaging`: Inbox / idempotent consumer altyapısı (+ test)
+- [x] 0.4 `order-service`: Outbox entity + polling publisher altyapısı (+ Testcontainers testi)
+- [ ] 0.5 `order-service`: Inbox / idempotent consumer altyapısı (+ test)
 
 ### Faz 1 — Order Service
 - [ ] 1.1 Order entity, Liquibase changeset'leri, repository
@@ -291,7 +294,6 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 
 | Konu | Öneri | Adım |
 |---|---|---|
-| Ortak modül mü, servis başına kopya mı (outbox/inbox) | Ortak modül | 0.4 |
 | Hata yanıt formatı | `ProblemDetail` (RFC 7807) | 1.2 |
 | Stok rezervasyonunda locking | Optimistic locking (`@Version`) + retry | 2.2 |
 | Mock ödeme senaryosu tetikleme | Tutar ya da özel alan bazlı deterministik kural | 3.1 |
@@ -333,3 +335,8 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 | 2026-12-07 | Servisler DB bilgilerini root `.env`'den `spring.config.import=optional:file:.env[.properties]` (ve `../.env`) ile okur; host/port `<SERVICE>_DB_HOST`/`_PORT` ile override edilebilir, varsayılanlar compose portları | Compose ile tek kaynak, IDE'de ek ayar yok; sırlar repoya girmez, gerçek env var'lar önceliklidir |
 | 2026-12-07 | HTTP portları: order 8081, inventory 8082, payment 8083, shipping 8084 (notification ileride 8085); 8080 api-gateway'e ayrılır. `SERVER_PORT` ile override edilebilir | Servisler lokalde aynı anda çalışabilir; dış giriş noktası alışılmış portta kalır |
 | 2026-12-07 | `spring.jpa.open-in-view=false` (tüm servisler) | Lazy loading view katmanına sızmaz, DB bağlantısı request boyunca tutulmaz; entity'ler zaten controller'dan dışarı çıkmaz |
+| 2026-12-07 | Outbox/Inbox ortak modülde değil, servis başına kopya; `common-messaging` modülü oluşturulmaz. İlk kopya `order-service`'te (0.4/0.5), diğer servisler ilk ihtiyaç duydukları adımda kopyalar. Auto-config yok, normal component scan | Kullanıcı tercihi: servisler ortak bir kütüphaneye bağlanmadan bağımsız evrilir; bedeli kod tekrarı |
+| 2026-12-07 | Outbox tablosu `outbox_message`; taslağa ek olarak `topic`, `correlation_id`, `last_error` kolonları. `id` = messageId, `created_at` = occurredAt | Satır kendi başına gönderilebilir; Kafka key (`aggregate_id`) ile `correlationId` ayrışabilir; hata DB'den görülebilir |
+| 2026-12-07 | Outbox gönderim hatası: `attempt_count++`, `last_error`; `outbox.publisher.max-attempts` (varsayılan 5) sonrası `FAILED`, tekrar denenmez. Varsayılanlar: poll 1s, batch 100, send-timeout 10s | Zehirli satır izole edilir. Bilinen risk: ~1 dk'dan uzun broker kesintisinde mesajlar FAILED olur; kurtarma 6.1'de |
+| 2026-12-07 | Kafka producer: `acks=all`, `enable.idempotence=true` (`application.properties`); bootstrap `KAFKA_BOOTSTRAP_SERVERS` (varsayılan `localhost:9092`) | Bölüm 4.3 ile uyumlu; compose portuyla aynı varsayılan |
+| 2026-12-07 | Liquibase changeset dosyaları `db/changelog/changes/NNNN-<açıklama>.yaml`; changeset id = dosya adı, author `order-fulfillment-saga` | Sıralı, okunaklı, master changelog'da tek tek include edilir |

@@ -1,1 +1,4 @@
-databaseChangeLog: []
+databaseChangeLog:
+  - include:
+      file: changes/0001-create-outbox-message-table.yaml
+      relativeToChangelogFile: true

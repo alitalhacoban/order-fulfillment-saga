@@ -27,7 +27,9 @@ Shared modules:
 |---|---|
 | `common-events` | Kafka message contracts: metadata, envelope, header names, topic names |
 
-Planned: `api-gateway`, `notification-service`, and the shared modules `common-messaging`, `grpc-contracts`.
+Planned: `api-gateway`, `notification-service`, and the shared module `grpc-contracts`.
+
+Outbox and inbox infrastructure is not shared: each service keeps its own copy in its `messaging` package.
 
 ## Messaging Conventions
 
