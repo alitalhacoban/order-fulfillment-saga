@@ -254,6 +254,7 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 ### Faz 1 — Order Service
 - [x] 1.1 Order entity, Liquibase changeset'leri, repository
 - [x] 1.2 `POST /orders`, `GET /orders/{id}`; sipariş ve outbox kaydı aynı transaction'da + Postman
+- [x] 1.2.1 Kullanılmayan messaging kodunu kaldır, outbox publisher'ı sadeleştir (`MessageType`, kullanılmayan property alanları, `TransactionTemplate` yerine `@Transactional`)
 
 ### Faz 2 — Inventory Service
 - [ ] 2.1 Product/Stock entity'leri, seed data, ürün listeleme endpoint'i
@@ -364,4 +365,5 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 | 2026-12-07 | Sipariş validation'ı: `currency` `^[A-Z]{3}$`, `items` boş değil, `quantity >= 1`, `unitPrice > 0` ve en fazla 2 ondalık; aynı `productId` iki kez → 400 | Kolon tipleriyle (`numeric(19,2)`, `char(3)`) uyumlu; rezervasyon kalem bazında tekil olur |
 | 2026-12-07 | `POST /orders` → `201 Created` + `Location`; `GET /orders/{id}` bulunamazsa 404 ProblemDetail | REST konvansiyonu |
 | 2026-12-07 | Sadelik ilkesi (bölüm 2.6): overengineering yok, YAGNI; sektörde yaygın güncel best practice'ler tercih edilir, öneriler en sade seçeneği gösterir | Kullanıcı tercihi: kod sade ve anlaşılır kalmalı, ama eski yöntemlere bağlı kalmadan |
+| 2026-12-07 | Outbox publisher ayarlarının tek kaynağı `application.properties`; `OutboxPublisherProperties`'te `@DefaultValue` yok, yalnızca kodda okunan alanlar (`batch-size`, `max-attempts`, `send-timeout`). Publisher transaction'ı `@Transactional` ile açılır | Varsayılanlar üç yerde tekrar ediyordu; `@Scheduled`/`@ConditionalOnProperty` zaten property'den okur. `@Transactional` + `@Scheduled` proxy üzerinden çalışan yaygın kullanım |
 | 2026-12-07 | Postman: v2.1 JSON tek collection (`postman/order-fulfillment-saga.postman_collection.json`) + `local.postman_environment.json` | Her Postman sürümüne import edilir |

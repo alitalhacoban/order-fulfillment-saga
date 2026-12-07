@@ -85,7 +85,7 @@ class OutboxIntegrationTest {
     void setUp() {
         outboxMessageRepository.deleteAll();
         publisher = new OutboxPublisher(
-                outboxMessageRepository, outboxRecordMapper, kafkaTemplate, transactionTemplate, properties, clock);
+                outboxMessageRepository, outboxRecordMapper, kafkaTemplate, properties, clock);
     }
 
     @Test
@@ -117,7 +117,7 @@ class OutboxIntegrationTest {
         transactionTemplate.executeWithoutResult(
                 status -> outboxWriter.save(topic, "Order", aggregateId, envelope));
 
-        publisher.publishPendingMessages();
+        transactionTemplate.executeWithoutResult(status -> publisher.publishPendingMessages());
 
         OutboxMessage stored = outboxMessageRepository.findById(envelope.metadata().messageId()).orElseThrow();
         assertThat(stored.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);

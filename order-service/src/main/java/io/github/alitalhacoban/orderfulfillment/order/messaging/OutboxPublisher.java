@@ -10,7 +10,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -29,16 +29,12 @@ public class OutboxPublisher {
     private final OutboxMessageRepository outboxMessageRepository;
     private final OutboxRecordMapper outboxRecordMapper;
     private final KafkaTemplate<String, String> kafkaTemplate;
-    private final TransactionTemplate transactionTemplate;
     private final OutboxPublisherProperties properties;
     private final Clock clock;
 
-    @Scheduled(fixedDelayString = "${outbox.publisher.poll-interval:1s}")
+    @Transactional
+    @Scheduled(fixedDelayString = "${outbox.publisher.poll-interval}")
     public void publishPendingMessages() {
-        transactionTemplate.executeWithoutResult(status -> publishBatch());
-    }
-
-    private void publishBatch() {
         List<OutboxMessage> messages = outboxMessageRepository.findPendingForUpdate(properties.batchSize());
         if (messages.isEmpty()) {
             return;
