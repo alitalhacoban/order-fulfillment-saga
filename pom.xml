@@ -18,6 +18,7 @@
   <description>Order fulfillment system built with microservices, saga orchestration, transactional outbox and inbox</description>
 
   <modules>
+    <module>common-events</module>
     <module>order-service</module>
     <module>inventory-service</module>
     <module>payment-service</module>

@@ -21,7 +21,23 @@ payment is taken and shipping is started, all coordinated as a distributed trans
 | `payment-service` | Mock payment and refund |
 | `shipping-service` | Shipment creation and cancellation |
 
-Planned: `api-gateway`, `notification-service`, and the shared modules `common-events`, `common-messaging`, `grpc-contracts`.
+Shared modules:
+
+| Module | Content |
+|---|---|
+| `common-events` | Kafka message contracts: metadata, envelope, header names, topic names |
+
+Planned: `api-gateway`, `notification-service`, and the shared modules `common-messaging`, `grpc-contracts`.
+
+## Messaging Conventions
+
+- **Topics:** one topic per message type, `<owner-service>.<message-name>.<command|reply|event>.v<N>`
+  (e.g. `inventory.reserve-stock.command.v1`, `inventory.stock-reserved.reply.v1`). The owner of a command
+  topic is the service that executes it; reply and event topics belong to the producing service.
+  All names live in `Topics` (`common-events`).
+- **Headers:** `messageId` (UUID), `correlationId` (UUID, the order id), `eventType` (plain contract name such as
+  `ReserveStockCommand`), `occurredAt` (ISO-8601 UTC). All values are UTF-8 strings.
+- **Value:** the payload alone, as a JSON string.
 
 ## Tech Stack
 

@@ -52,7 +52,7 @@ Onaylanan her yeni karar, bölüm 10'daki **Karar Günlüğü**ne tarih ve kısa
 
 ### 2.5 Dil
 - Claude Code ile iletişim: **Türkçe**
-- Kod, identifier, commit mesajı, README, kod içi yorumlar: **İngilizce**
+- Kod, identifier, commit mesajı, README: **İngilizce**
 - `docs/` altındaki iç dokümantasyon: Türkçe; yaygın İngilizce yazılım terimleri (bug, debug, commit, event vb.) çevrilmez.
 
 ---
@@ -157,7 +157,12 @@ Compensation senaryoları:
   - **Command**: orchestrator'dan servise ("şunu yap")
   - **Reply**: servisten orchestrator'a ("yaptım / yapamadım")
   - **Event**: domain'de olan bir olay (ör. notification için `OrderConfirmed`)
-- Topic isimlendirme konvansiyonu adım 0.3'te onaylanacak.
+- Header değerleri UTF-8 string'dir: `messageId` ve `correlationId` UUID, `eventType` sade sözleşme adı (`ReserveStockCommand`, `StockReserved`, `OrderConfirmed`; Java FQCN değil), `occurredAt` ISO-8601 UTC (`Instant.toString()`). Metadata yalnızca header'larda taşınır; value saf payload JSON'udur. Kodda `MessageEnvelope<T>` (metadata + payload) kullanılır.
+- Topic isimlendirme: **mesaj tipi başına bir topic**, `<owner-service>.<message-name>.<command|reply|event>.v<N>` (kebab-case).
+  - Owner: command topic'inde işi yapan servis, reply/event topic'inde üreten servis.
+  - Command adından `Command` eki atılır (`ReserveStockCommand` → `inventory.reserve-stock.command.v1`).
+  - Her reply tipi ayrı topic'tir (`inventory.stock-reserved.reply.v1`, `inventory.stock-reservation-failed.reply.v1`).
+  - Tüm isimler `common-events` modülündeki `Topics` sınıfında literal sabit olarak tutulur.
 
 ### 4.6 gRPC
 
@@ -193,6 +198,7 @@ Tüm DTO'larda (REST request/response ve Kafka mesajları):
 - Lombok sınırlı kullanılır: entity'lerde `@Getter`, `@Setter`, `@NoArgsConstructor`; her yerde `@Slf4j` ve `@RequiredArgsConstructor`. Entity'lerde `@Data` ve `@EqualsAndHashCode` kullanılmaz; DTO'lar `record`'dur.
 
 ### 5.3 Genel
+- Eklenen ya da değiştirilen koda yorum satırı yazılmaz (`//`, `/* */`, Javadoc dahil); kod, anlamlı isimlendirmeyle kendini açıklamalıdır.
 - Entity'ler controller'dan dışarı sızmaz; mapping `mapper` katmanında yapılır.
 - Para tutarları `BigDecimal` + para birimi alanı ile tutulur, `double` kullanılmaz.
 - ID'ler UUID'dir.
@@ -228,7 +234,7 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 - [x] 0.1 Spring Initializr ile ayrı ayrı oluşturulmuş servisleri (`order`, `inventory`, `payment`, `shipping`) root parent POM altında multi-module yapıya dönüştür: ortak sürüm/bağımlılık yönetimini parent'a taşı, tek Maven wrapper bırak, `.editorconfig` ve README iskeletini ekle (sürümler burada onaylanır)
 - [x] 0.1.1 Servis seviyesindeki artık Maven wrapper, `.gitignore`/`.gitattributes` ve `HELP.md` dosyalarını kaldır; `.idea/`'yı git takibinden çıkar
 - [x] 0.2 `docker-compose.yml`: Kafka (KRaft) + Kafka UI + PostgreSQL container'ları
-- [ ] 0.3 `common-events`: mesaj zarfı, header standardı, topic isimlendirme
+- [x] 0.3 `common-events`: mesaj zarfı, header standardı, topic isimlendirme
 - [ ] 0.4 `common-messaging`: Outbox entity + polling publisher altyapısı (+ Testcontainers testi)
 - [ ] 0.5 `common-messaging`: Inbox / idempotent consumer altyapısı (+ test)
 
@@ -283,7 +289,6 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 
 | Konu | Öneri | Adım |
 |---|---|---|
-| Kafka topic isimlendirme | `<service>.<command\|reply\|event>.v1` | 0.3 |
 | Ortak modül mü, servis başına kopya mı (outbox/inbox) | Ortak modül | 0.4 |
 | Hata yanıt formatı | `ProblemDetail` (RFC 7807) | 1.2 |
 | Stok rezervasyonunda locking | Optimistic locking (`@Version`) + retry | 2.2 |
@@ -318,3 +323,8 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 | 2026-12-07 | Postgres host portları: order 5433, inventory 5434, payment 5435, shipping 5436 (notification ileride 5437) | Lokal kurulu bir Postgres'in 5432'siyle çakışmaz |
 | 2026-12-07 | Compose'da sabit `container_name` kullanılmaz; Kafka volume'u bir `kafka-init` servisiyle `chown 1000` yapılır | Başka projelerin container isimleriyle çakışma önlenir; kafka-native non-root (appuser) çalışmaya devam eder |
 | 2026-12-07 | Servis modüllerinde Maven wrapper, `.gitignore` ve `.gitattributes` tutulmaz; hepsi yalnızca root'ta. `.idea/` git'te takip edilmez | Tek wrapper ve tek kural seti; kopyalar root'la birebir aynıydı, zamanla ayrışma riski taşıyordu |
+| 2026-12-07 | Kafka topic'leri mesaj tipi başına: `<owner-service>.<message-name>.<command\|reply\|event>.v<N>`; her reply tipi (başarılı/başarısız) ayrı topic | Her listener tek tip alır, dispatch gerekmez. Bilinen risk: topic'ler arası sıra garantisi yok (ör. reserve/release); orchestrator compensation'ı ilgili reply'dan sonra gönderdiği için pratikte sorun beklenmez, kalan risk idempotency (2.3) ve 5.x'te ele alınır |
+| 2026-12-07 | Mesaj metadata'sı (`messageId`, `correlationId`, `eventType`, `occurredAt`) yalnızca Kafka header'larında; value saf payload JSON'u | Bölüm 4.5 ile uyumlu; consumer payload'ı açmadan dedup yapabilir, tek kaynak |
+| 2026-12-07 | `eventType` değeri sade sözleşme adı (`ReserveStockCommand`), Java FQCN değil | Okunaklı; paket refactor'ı sözleşmeyi kırmaz |
+| 2026-12-07 | `common-events` framework'ten bağımsız (Kafka/Spring yok); somut command/reply/event DTO'ları onları kullanan adımda eklenir | Kullanılmayan kod eklenmez; alanlar ilgili adımda netleşir. Header ↔ envelope eşlemesi `common-messaging`'de (0.4) |
+| 2026-12-07 | Koda yorum satırı eklenmez (`//`, `/* */`, Javadoc dahil) | Kullanıcı tercihi; kod isimlendirmeyle kendini açıklamalı |
