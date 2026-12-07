@@ -1,0 +1,42 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0005-create-stock-reservation-table
+      author: order-fulfillment-saga
+      changes:
+        - createTable:
+            tableName: stock_reservation
+            columns:
+              - column:
+                  name: id
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_stock_reservation
+              - column:
+                  name: order_id
+                  type: uuid
+                  constraints:
+                    nullable: false
+              - column:
+                  name: product_id
+                  type: uuid
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_stock_reservation_product
+                    references: product(id)
+              - column:
+                  name: quantity
+                  type: int
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: stock_reservation
+            columnNames: order_id, product_id
+            constraintName: uk_stock_reservation_order_product
+        - sql:
+            sql: ALTER TABLE stock_reservation ADD CONSTRAINT ck_stock_reservation_quantity_positive CHECK (quantity > 0)

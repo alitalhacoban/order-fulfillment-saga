@@ -36,4 +36,16 @@ public class Product {
 
     @Column(name = "available_quantity", nullable = false)
     private int availableQuantity;
+
+    public boolean hasAvailable(int quantity) {
+        return availableQuantity >= quantity;
+    }
+
+    public void reserve(int quantity) {
+        if (!hasAvailable(quantity)) {
+            throw new IllegalStateException(
+                    "Insufficient stock for product " + id + ": requested " + quantity + ", available " + availableQuantity);
+        }
+        availableQuantity -= quantity;
+    }
 }

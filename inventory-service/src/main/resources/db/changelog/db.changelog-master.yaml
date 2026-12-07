@@ -5,3 +5,12 @@ databaseChangeLog:
   - include:
       file: changes/0002-seed-products.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/0003-create-outbox-message-table.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/0004-create-inbox-message-table.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/0005-create-stock-reservation-table.yaml
+      relativeToChangelogFile: true
