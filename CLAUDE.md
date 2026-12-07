@@ -226,6 +226,7 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 
 ### Faz 0 — Temel
 - [x] 0.1 Spring Initializr ile ayrı ayrı oluşturulmuş servisleri (`order`, `inventory`, `payment`, `shipping`) root parent POM altında multi-module yapıya dönüştür: ortak sürüm/bağımlılık yönetimini parent'a taşı, tek Maven wrapper bırak, `.editorconfig` ve README iskeletini ekle (sürümler burada onaylanır)
+- [x] 0.1.1 Servis seviyesindeki artık Maven wrapper, `.gitignore`/`.gitattributes` ve `HELP.md` dosyalarını kaldır; `.idea/`'yı git takibinden çıkar
 - [x] 0.2 `docker-compose.yml`: Kafka (KRaft) + Kafka UI + PostgreSQL container'ları
 - [ ] 0.3 `common-events`: mesaj zarfı, header standardı, topic isimlendirme
 - [ ] 0.4 `common-messaging`: Outbox entity + polling publisher altyapısı (+ Testcontainers testi)
@@ -316,3 +317,4 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 | 2026-12-07 | Kafka'da `auto.create.topics.enable=false`; topic'ler bilinçli oluşturulur | Typo'lar sessizce yeni topic yaratmaz; partition sayısı kontrol altında |
 | 2026-12-07 | Postgres host portları: order 5433, inventory 5434, payment 5435, shipping 5436 (notification ileride 5437) | Lokal kurulu bir Postgres'in 5432'siyle çakışmaz |
 | 2026-12-07 | Compose'da sabit `container_name` kullanılmaz; Kafka volume'u bir `kafka-init` servisiyle `chown 1000` yapılır | Başka projelerin container isimleriyle çakışma önlenir; kafka-native non-root (appuser) çalışmaya devam eder |
+| 2026-12-07 | Servis modüllerinde Maven wrapper, `.gitignore` ve `.gitattributes` tutulmaz; hepsi yalnızca root'ta. `.idea/` git'te takip edilmez | Tek wrapper ve tek kural seti; kopyalar root'la birebir aynıydı, zamanla ayrışma riski taşıyordu |
