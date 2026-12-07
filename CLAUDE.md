@@ -241,7 +241,7 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 - [x] 0.2.2 Servislere ayrı HTTP portları (eşzamanlı çalışma) + `spring.jpa.open-in-view=false`
 - [x] 0.3 `common-events`: mesaj zarfı, header standardı, topic isimlendirme
 - [x] 0.4 `order-service`: Outbox entity + polling publisher altyapısı (+ Testcontainers testi)
-- [ ] 0.5 `order-service`: Inbox / idempotent consumer altyapısı (+ test)
+- [x] 0.5 `order-service`: Inbox / idempotent consumer altyapısı (+ test)
 
 ### Faz 1 — Order Service
 - [ ] 1.1 Order entity, Liquibase changeset'leri, repository
@@ -299,7 +299,7 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 | Mock ödeme senaryosu tetikleme | Tutar ya da özel alan bazlı deterministik kural | 3.1 |
 | Saga timeout yönetimi | Scheduled timeout checker | 5.4 |
 | Retry / DLT | Spring Kafka `DefaultErrorHandler` + DLT | 5.4 |
-| Outbox kayıt temizleme | Belirli süre sonra silme job'u | 6.1 |
+| Outbox ve inbox kayıt temizleme | Belirli süre sonra silme job'u | 6.1 |
 | Servis seviyesinde JWT doğrulama | Yalnızca gateway mi, her servis resource server mı | 9.2 |
 | Bildirim kanalı | Log + DB kaydı (mock e-posta) | 10.1 |
 
@@ -340,3 +340,7 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 | 2026-12-07 | Outbox gönderim hatası: `attempt_count++`, `last_error`; `outbox.publisher.max-attempts` (varsayılan 5) sonrası `FAILED`, tekrar denenmez. Varsayılanlar: poll 1s, batch 100, send-timeout 10s | Zehirli satır izole edilir. Bilinen risk: ~1 dk'dan uzun broker kesintisinde mesajlar FAILED olur; kurtarma 6.1'de |
 | 2026-12-07 | Kafka producer: `acks=all`, `enable.idempotence=true` (`application.properties`); bootstrap `KAFKA_BOOTSTRAP_SERVERS` (varsayılan `localhost:9092`) | Bölüm 4.3 ile uyumlu; compose portuyla aynı varsayılan |
 | 2026-12-07 | Liquibase changeset dosyaları `db/changelog/changes/NNNN-<açıklama>.yaml`; changeset id = dosya adı, author `order-fulfillment-saga` | Sıralı, okunaklı, master changelog'da tek tek include edilir |
+| 2026-12-07 | Inbox tablosu `inbox_message`, PK `message_id`; kolonlar `correlation_id`, `event_type`, `topic`, `processed_at`; payload tutulmaz | outbox_message ile simetrik; her mesaj tipini servis içinde tek listener işlediği için consumer adı gerekmez |
+| 2026-12-07 | Inbox dedup: native `INSERT ... ON CONFLICT (message_id) DO NOTHING`, 0 satır = duplicate | Atomik, eşzamanlı teslimlerde güvenli (ikinci tx unique index'te bekler); exception yok, tx rollback-only olmaz |
+| 2026-12-07 | Consumer API: `InboxProcessor.process(record, payloadType, handler)` tek transaction'da header→envelope dönüşümü, inbox kaydı ve handler'ı çalıştırır; bozuk header/payload `InvalidMessageException` (retry/DLT 5.4) | Dedup unutulamaz; handler'ın outbox yazımı inbox kaydıyla atomik |
+| 2026-12-07 | Kafka consumer: `group-id=${spring.application.name}`, `auto-offset-reset=earliest`, `enable-auto-commit=false` | İlk açılışta mesaj kaçmaz; idempotency sayesinde tekrar okumak güvenli |
