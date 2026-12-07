@@ -55,6 +55,14 @@ Onaylanan her yeni karar, bölüm 10'daki **Karar Günlüğü**ne tarih ve kısa
 - Kod, identifier, commit mesajı, README: **İngilizce**
 - `docs/` altındaki iç dokümantasyon: Türkçe; yaygın İngilizce yazılım terimleri (bug, debug, commit, event vb.) çevrilmez.
 
+### 2.6 Sadelik: overengineering yok
+- Hedef: sade, okunaklı ve kolay anlaşılan kod. Her sınıf, katman, soyutlama ve konfigürasyon **bugünkü somut bir ihtiyaca** karşılık gelir; "ileride lazım olur" gerekçesiyle bir şey eklenmez (YAGNI).
+- Sade, eski demek değildir: **sektörde yaygın, güncel best practice'ler** tercih edilir (ör. `record`, framework'ün yerleşik çözümleri). Bir yöntem ne sırf basit göründüğü için eski diye ne de sırf yeni diye seçilir.
+- Önce framework'ün ya da mevcut kütüphanenin hazır sunduğu çözüm kullanılır; özel altyapı yazmak gerekçelendirilmelidir.
+- Tek implementasyonu olan interface (`XService` + `XServiceImpl`), generic yardımcı, factory/builder ya da ek katman eklenmez; somut bir tekrar veya ihtiyaç ortaya çıktığında eklenir.
+- Seçenek sunarken (2.2) öneri, ihtiyacı karşılayan **en sade ve yaygın** seçenektir. Daha karmaşık bir seçenek önerilecekse neden gerekli olduğu açıkça yazılır.
+- Mevcut kodda gereksiz karmaşıklık fark edilirse kendin düzeltme; ayrı bir adım olarak öner (2.3).
+
 ---
 
 ## 3. Tech Stack (Karara Bağlanmış)
@@ -205,7 +213,7 @@ Tüm DTO'larda (REST request/response ve Kafka mesajları):
 - Entity'ler controller'dan dışarı sızmaz; mapping `mapper` katmanında yapılır.
 - Para tutarları `BigDecimal` + para birimi alanı ile tutulur, `double` kullanılmaz.
 - ID'ler UUID'dir.
-- Global exception handling `@RestControllerAdvice` ile yapılır; hata yanıtı formatı tek tiptir (RFC 7807 `ProblemDetail` önerilir, onay gerekir).
+- Global exception handling `@RestControllerAdvice` ile yapılır; hata yanıtı formatı tek tiptir: RFC 7807 `ProblemDetail` (`application/problem+json`); validation hataları `errors` property'sinde `{field, message}` listesi.
 - Konfigürasyon `application.properties` ile yönetilir (YAML kullanılmaz; profile'a özel dosyalar `application-<profile>.properties`). Sırlar ortam değişkeninden okunur, repoya commit edilmez.
 - Her DB şeması değişikliği bir Liquibase changeset'tir. Mevcut changeset'ler değiştirilmez, yenisi eklenir.
 
@@ -245,7 +253,7 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 
 ### Faz 1 — Order Service
 - [x] 1.1 Order entity, Liquibase changeset'leri, repository
-- [ ] 1.2 `POST /orders`, `GET /orders/{id}`; sipariş ve outbox kaydı aynı transaction'da + Postman
+- [x] 1.2 `POST /orders`, `GET /orders/{id}`; sipariş ve outbox kaydı aynı transaction'da + Postman
 
 ### Faz 2 — Inventory Service
 - [ ] 2.1 Product/Stock entity'leri, seed data, ürün listeleme endpoint'i
@@ -294,7 +302,6 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 
 | Konu | Öneri | Adım |
 |---|---|---|
-| Hata yanıt formatı | `ProblemDetail` (RFC 7807) | 1.2 |
 | Stok rezervasyonunda locking | Optimistic locking (`@Version`) + retry | 2.2 |
 | Mock ödeme senaryosu tetikleme | Tutar ya da özel alan bazlı deterministik kural | 3.1 |
 | Saga timeout yönetimi | Scheduled timeout checker | 5.4 |
@@ -349,3 +356,12 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 | 2026-12-07 | `orders`'ta `@Version` (optimistic locking); `created_at`/`updated_at` `Clock` ile manuel set edilir | Saga reply'ları aynı siparişi eşzamanlı güncelleyebilir; zaman testte deterministik, outbox/inbox ile tutarlı |
 | 2026-12-07 | Para birimi sipariş seviyesinde (`orders.currency char(3)`, `total_amount numeric(19,2)`); `order_item.unit_price numeric(19,2)` currency'siz | Karışık para birimli sipariş imkânsız; ödeme tek tutar/tek currency |
 | 2026-12-07 | Entity ID'leri uygulamada (`UUID.randomUUID()`) üretilir; version alanı wrapper `Long` | Spring Data `isNew` kararını version'dan verir, yeni kayıtta gereksiz merge/SELECT olmaz |
+| 2026-12-07 | `POST /orders` sipariş ile aynı transaction'da `ReserveStockCommand` outbox kaydı yazar (`aggregate_type=Order`, key ve `correlationId` = orderId); 5.2'de command üretimi orchestrator'a taşınır | Saga'nın ilk adımı 2.2'de hemen tüketilebilir; ara bir `OrderCreated` event'ine gerek kalmaz |
+| 2026-12-07 | `ReserveStockCommand` payload'ı: `orderId`, `items[{productId, quantity}]`; `common-events/command` paketinde, `EVENT_TYPE` sabitiyle. `common-events` yalnızca `jackson-annotations`'a bağımlıdır | Fiyat inventory'nin işi değil; annotation bağımlılığı framework bağımsızlığını bozmaz |
+| 2026-12-07 | Topic'leri üreten servis `NewTopic` bean'i (KafkaAdmin) ile oluşturur; 3 partition, replication 1 | Auto-create kapalıyken topic'in varlığı garanti; lokal tek broker |
+| 2026-12-07 | Hata yanıt formatı: `ProblemDetail` (RFC 7807); `@RestControllerAdvice` `ResponseEntityExceptionHandler`'ı extend eder; validation hataları `errors` (`{field, message}`); beklenmeyen hatalar 500 ve detay sızdırılmaz | Standart, Spring'in yerleşik desteği, ek DTO gerektirmez |
+| 2026-12-07 | Sipariş kalemlerinde `unitPrice` istekten gelir, toplam sunucuda hesaplanır; `customerId` request body'de | Inventory fiyat sorgusu (gRPC) 7.2'de, JWT 9.2'de gelir; o adımlarda kontrat güncellenir |
+| 2026-12-07 | Sipariş validation'ı: `currency` `^[A-Z]{3}$`, `items` boş değil, `quantity >= 1`, `unitPrice > 0` ve en fazla 2 ondalık; aynı `productId` iki kez → 400 | Kolon tipleriyle (`numeric(19,2)`, `char(3)`) uyumlu; rezervasyon kalem bazında tekil olur |
+| 2026-12-07 | `POST /orders` → `201 Created` + `Location`; `GET /orders/{id}` bulunamazsa 404 ProblemDetail | REST konvansiyonu |
+| 2026-12-07 | Sadelik ilkesi (bölüm 2.6): overengineering yok, YAGNI; sektörde yaygın güncel best practice'ler tercih edilir, öneriler en sade seçeneği gösterir | Kullanıcı tercihi: kod sade ve anlaşılır kalmalı, ama eski yöntemlere bağlı kalmadan |
+| 2026-12-07 | Postman: v2.1 JSON tek collection (`postman/order-fulfillment-saga.postman_collection.json`) + `local.postman_environment.json` | Her Postman sürümüne import edilir |

@@ -104,3 +104,28 @@ Port `8080` is reserved for the planned `api-gateway`.
 
 Real environment variables take precedence over `.env`. The host and port default to the Compose mapping
 and can be overridden with `<SERVICE>_DB_HOST` / `<SERVICE>_DB_PORT` (e.g. `ORDER_DB_PORT`).
+
+## API
+
+### Order Service (`http://localhost:8081`)
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/orders` | Creates a `PENDING` order and starts the saga (`ReserveStockCommand` via the outbox). Returns `201` with a `Location` header |
+| `GET` | `/orders/{id}` | Returns the order with its items |
+
+```bash
+curl -i -X POST http://localhost:8081/orders -H 'Content-Type: application/json' -d '{
+  "customerId": "11111111-1111-1111-1111-111111111111",
+  "currency": "EUR",
+  "items": [{"productId": "22222222-2222-2222-2222-222222222222", "quantity": 2, "unitPrice": 10.50}]
+}'
+```
+
+Errors are returned as RFC 7807 `application/problem+json`; validation errors list the failing fields in `errors`.
+
+### Postman
+
+Import `postman/order-fulfillment-saga.postman_collection.json` and `postman/local.postman_environment.json`,
+then select the `order-fulfillment-saga (local)` environment. **Create Order** stores the new id in `orderId`
+for **Get Order**.

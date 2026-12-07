@@ -1,0 +1,144 @@
+{
+  "info": {
+    "name": "order-fulfillment-saga",
+    "description": "Requests for the order-fulfillment-saga services. Import together with local.postman_environment.json.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Order Service",
+      "item": [
+        {
+          "name": "Create Order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Location header points to the order', function () {",
+                  "    pm.expect(pm.response.headers.get('Location')).to.include('/orders/' + pm.response.json().id);",
+                  "});",
+                  "pm.test('order is PENDING', function () {",
+                  "    pm.expect(pm.response.json().status).to.eql('PENDING');",
+                  "});",
+                  "pm.environment.set('orderId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"currency\": \"EUR\",\n  \"items\": [\n    {\n      \"productId\": \"22222222-2222-2222-2222-222222222222\",\n      \"quantity\": 2,\n      \"unitPrice\": 10.50\n    },\n    {\n      \"productId\": \"33333333-3333-3333-3333-333333333333\",\n      \"quantity\": 1,\n      \"unitPrice\": 5.00\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{orderServiceUrl}}/orders",
+              "host": [
+                "{{orderServiceUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "description": "Creates a PENDING order and writes a ReserveStockCommand to the outbox in the same transaction. Stores the new order id in the orderId environment variable."
+          }
+        },
+        {
+          "name": "Create Order - validation error",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400 with ProblemDetail errors', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "    pm.expect(pm.response.json().errors).to.be.an('array').that.is.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currency\": \"eur\",\n  \"items\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{orderServiceUrl}}/orders",
+              "host": [
+                "{{orderServiceUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "description": "Returns 400 application/problem+json with field errors in the errors property."
+          }
+        },
+        {
+          "name": "Get Order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('returns the requested order', function () {",
+                  "    pm.expect(pm.response.json().id).to.eql(pm.environment.get('orderId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{orderServiceUrl}}/orders/{{orderId}}",
+              "host": [
+                "{{orderServiceUrl}}"
+              ],
+              "path": [
+                "orders",
+                "{{orderId}}"
+              ]
+            },
+            "description": "Returns the order with its items, or 404 application/problem+json when it does not exist."
+          }
+        }
+      ]
+    }
+  ]
+}
