@@ -81,7 +81,17 @@ Onaylanan her yeni karar, bölüm 10'daki **Karar Günlüğü**ne tarih ve kısa
 | Lokal ortam | Docker Compose |
 | Observability | Şimdilik kapsam dışı |
 
-> Spring Boot 4 varsayılan olarak Jackson 3 kullanır (`tools.jackson.*`); annotation'lar `com.fasterxml.jackson.annotation` paketinde kalır. Kesin sürümler (Spring Cloud release train, gRPC starter vb.) adım 0.1'de önerilip onaylanacaktır.
+> Spring Boot 4 varsayılan olarak Jackson 3 kullanır (`tools.jackson.*`); annotation'lar `com.fasterxml.jackson.annotation` paketinde kalır.
+
+**Onaylanmış sürümler (adım 0.1):**
+
+| Bileşen | Sürüm |
+|---|---|
+| Spring Boot | 4.1.3 (`spring-boot-starter-parent`) |
+| Spring Cloud | 2025.1.5 (Boot ≥4.0 <4.2 uyumlu); BOM ilk kullanıldığı adımda import edilir |
+| gRPC | Spring Boot 4.1'in kendi yönettiği Spring gRPC (1.1.x); ayrı sürüm/BOM gerekmez |
+| Maven (wrapper) | 3.10.2 |
+| Testcontainers image'ları | `postgres:17-alpine`, `apache/kafka-native:4.2.2` (Boot'un Kafka client sürümüyle aynı) |
 
 ---
 
@@ -179,7 +189,8 @@ com.<groupId>.<service>
 Tüm DTO'larda (REST request/response ve Kafka mesajları):
 - Sınıf seviyesinde `@JsonInclude(JsonInclude.Include.NON_NULL)`
 - **Her alanda** `@JsonProperty`
-- Immutable olabilenler için `record` tercih edilir; Lombok kullanımı adım 0.1'de onaylanacak.
+- Immutable olabilenler için `record` tercih edilir.
+- Lombok sınırlı kullanılır: entity'lerde `@Getter`, `@Setter`, `@NoArgsConstructor`; her yerde `@Slf4j` ve `@RequiredArgsConstructor`. Entity'lerde `@Data` ve `@EqualsAndHashCode` kullanılmaz; DTO'lar `record`'dur.
 
 ### 5.3 Genel
 - Entity'ler controller'dan dışarı sızmaz; mapping `mapper` katmanında yapılır.
@@ -197,7 +208,7 @@ Tüm DTO'larda (REST request/response ve Kafka mesajları):
 - **Unit test:** JUnit 5 + Mockito; service ve saga mantığı mutlaka test edilir.
 - **Integration test:** Testcontainers (PostgreSQL + Kafka). Outbox yayınlama, inbox idempotency ve Liquibase migration'ları gerçek container ile test edilir.
 - Compensation senaryoları için de test yazılır.
-- Test isimlendirme: `methodName_condition_expectedResult` ya da `@DisplayName` (adım 0.1'de onaylanacak).
+- Test isimlendirme: `methodName_condition_expectedResult` (ör. `reserveStock_insufficientQuantity_returnsFailedReply`).
 
 ---
 
@@ -214,7 +225,7 @@ Tüm DTO'larda (REST request/response ve Kafka mesajları):
 Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla değiştirilebilir.
 
 ### Faz 0 — Temel
-- [ ] 0.1 Spring Initializr ile ayrı ayrı oluşturulmuş servisleri (`order`, `inventory`, `payment`, `shipping`) root parent POM altında multi-module yapıya dönüştür: ortak sürüm/bağımlılık yönetimini parent'a taşı, tek Maven wrapper bırak, `.editorconfig` ve README iskeletini ekle (sürümler burada onaylanır)
+- [x] 0.1 Spring Initializr ile ayrı ayrı oluşturulmuş servisleri (`order`, `inventory`, `payment`, `shipping`) root parent POM altında multi-module yapıya dönüştür: ortak sürüm/bağımlılık yönetimini parent'a taşı, tek Maven wrapper bırak, `.editorconfig` ve README iskeletini ekle (sürümler burada onaylanır)
 - [ ] 0.2 `docker-compose.yml`: Kafka (KRaft) + Kafka UI + PostgreSQL container'ları
 - [ ] 0.3 `common-events`: mesaj zarfı, header standardı, topic isimlendirme
 - [ ] 0.4 `common-messaging`: Outbox entity + polling publisher altyapısı (+ Testcontainers testi)
@@ -271,9 +282,6 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 
 | Konu | Öneri | Adım |
 |---|---|---|
-| groupId / base package | `io.github.<kullanıcı>.orderfulfillment` | 0.1 |
-| Lombok kullanımı | Entity'lerde sınırlı, DTO'larda `record` | 0.1 |
-| Virtual threads (`spring.threads.virtual.enabled`) | Açık | 0.1 |
 | Kafka topic isimlendirme | `<service>.<command\|reply\|event>.v1` | 0.3 |
 | Ortak modül mü, servis başına kopya mı (outbox/inbox) | Ortak modül | 0.4 |
 | Hata yanıt formatı | `ProblemDetail` (RFC 7807) | 1.2 |
@@ -295,3 +303,11 @@ Her madde tek bir commit'tir. Sıra ve kapsam, adım başlamadan önce onayla de
 | 2026-12-07 | Repo adı: `order-fulfillment-saga` | Tanımlayıcı, GitHub aramasında kolay bulunur |
 | 2026-12-07 | Commit ve push kullanıcı tarafından yapılır; Claude Code yalnızca tek satırlık Conventional Commits mesajı önerir | Git geçmişi üzerinde tam kontrol kullanıcıda kalır |
 | 2026-12-07 | Konfigürasyon formatı: `application.properties` | Kullanıcı tercihi |
+| 2026-12-07 | groupId `io.github.alitalhacoban`, base package `io.github.alitalhacoban.orderfulfillment.<service>` | Initializr çıktısıyla zaten uyumluydu; paket taşımaya gerek yok |
+| 2026-12-07 | Lombok sınırlı: entity'lerde getter/setter/no-args, `@Slf4j`, `@RequiredArgsConstructor`; `@Data`/`@EqualsAndHashCode` yok, DTO'lar `record` | Boilerplate azalır; JPA'daki equals/hashCode ve lazy loading tuzaklarından kaçınılır |
+| 2026-12-07 | Virtual threads açık (`spring.threads.virtual.enabled=true`) | I/O ağırlıklı servislerde ölçeklenme; Java 21 ve Boot 4 ile olgun |
+| 2026-12-07 | Test isimlendirme: `methodName_condition_expectedResult` | Kısa, grep'lenebilir, ek annotation gerektirmez |
+| 2026-12-07 | Liquibase master changelog: `db/changelog/db.changelog-master.yaml` (Boot varsayılan yolu); "YAML yok" kuralı yalnızca konfigürasyon için geçerli | Boot varsayılanı, ek ayar gerektirmez |
+| 2026-12-07 | Girinti: 4 boşluk; XML/YAML/JSON 2 boşluk (`.editorconfig`) | Java topluluk standardı; ileride diff gürültüsü olmaz |
+| 2026-12-07 | Spring Cloud 2025.1.5; BOM ilk kullanıldığı adımda import edilir. gRPC sürümü Boot 4.1 tarafından yönetilir | start.spring.io uyumluluk aralığı doğrulandı; kullanılmayan konfigürasyon eklenmez |
+| 2026-12-07 | Testcontainers image'ları sabit: `postgres:17-alpine`, `apache/kafka-native:4.2.2`; docker-compose (0.2) da aynılarını kullanır | Tekrarlanabilir build; Kafka sürümü Boot'un client sürümüyle aynı |
