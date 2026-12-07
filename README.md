@@ -45,4 +45,20 @@ _TBD (step 11.1)._
 
 ## Running Locally
 
-_TBD (step 0.2 adds `docker-compose.yml`)._
+Start the local infrastructure with Docker Compose:
+
+```bash
+cp .env.example .env        # first run only; .env is git-ignored
+docker compose up -d --wait
+```
+
+| Component | Address (from host) | Notes |
+|---|---|---|
+| Kafka (KRaft, single broker) | `localhost:9092` | Containers use `kafka:29092`; topic auto-creation is disabled |
+| Kafka UI | http://localhost:8090 | |
+| `order-db` | `localhost:5433` | PostgreSQL 17, credentials in `.env` |
+| `inventory-db` | `localhost:5434` | |
+| `payment-db` | `localhost:5435` | |
+| `shipping-db` | `localhost:5436` | |
+
+Stop with `docker compose down` (data is kept in named volumes); add `-v` to wipe all data.
