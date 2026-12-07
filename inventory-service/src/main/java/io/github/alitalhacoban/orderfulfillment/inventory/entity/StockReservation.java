@@ -33,6 +33,9 @@ public class StockReservation {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "released_at")
+    private Instant releasedAt;
+
     public static StockReservation create(UUID orderId, UUID productId, int quantity, Instant now) {
         StockReservation reservation = new StockReservation();
         reservation.id = UUID.randomUUID();
@@ -41,5 +44,12 @@ public class StockReservation {
         reservation.quantity = quantity;
         reservation.createdAt = now;
         return reservation;
+    }
+
+    public void release(Instant now) {
+        if (releasedAt != null) {
+            throw new IllegalStateException("Stock reservation " + id + " is already released");
+        }
+        releasedAt = now;
     }
 }

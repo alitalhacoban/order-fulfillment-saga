@@ -9,6 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
@@ -22,12 +23,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class StockReservationRepositoryIntegrationTest {
 
     private static final UUID KEYBOARD_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final UUID MOUSE_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
 
     @Autowired
     private StockReservationRepository stockReservationRepository;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     @AfterEach
     void tearDown() {
@@ -40,7 +45,24 @@ class StockReservationRepositoryIntegrationTest {
                 "SELECT column_name FROM information_schema.columns WHERE table_name = 'stock_reservation'",
                 String.class);
 
-        assertThat(columns).containsExactlyInAnyOrder("id", "order_id", "product_id", "quantity", "created_at");
+        assertThat(columns).containsExactlyInAnyOrder(
+                "id", "order_id", "product_id", "quantity", "created_at", "released_at");
+    }
+
+    @Test
+    void findByOrderIdAndReleasedAtIsNull_releasedReservation_isExcluded() {
+        UUID orderId = UUID.randomUUID();
+        StockReservation active = StockReservation.create(orderId, KEYBOARD_ID, 1, Instant.now());
+        StockReservation released = StockReservation.create(orderId, MOUSE_ID, 2, Instant.now());
+        released.release(Instant.now());
+        stockReservationRepository.saveAllAndFlush(List.of(active, released));
+        stockReservationRepository.saveAndFlush(
+                StockReservation.create(UUID.randomUUID(), KEYBOARD_ID, 3, Instant.now()));
+
+        List<StockReservation> found = transactionTemplate.execute(
+                status -> stockReservationRepository.findByOrderIdAndReleasedAtIsNull(orderId));
+
+        assertThat(found).extracting(StockReservation::getId).containsExactly(active.getId());
     }
 
     @Test

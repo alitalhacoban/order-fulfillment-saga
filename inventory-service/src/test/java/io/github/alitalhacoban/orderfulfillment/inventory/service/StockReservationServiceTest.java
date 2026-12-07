@@ -3,7 +3,9 @@ package io.github.alitalhacoban.orderfulfillment.inventory.service;
 import io.github.alitalhacoban.orderfulfillment.common.events.MessageEnvelope;
 import io.github.alitalhacoban.orderfulfillment.common.events.MessageMetadata;
 import io.github.alitalhacoban.orderfulfillment.common.events.Topics;
+import io.github.alitalhacoban.orderfulfillment.common.events.command.ReleaseStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveStockCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReleased;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReservationFailed;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReserved;
 import io.github.alitalhacoban.orderfulfillment.inventory.entity.Product;
@@ -135,6 +137,51 @@ class StockReservationServiceTest {
                 envelope(new ReserveStockCommand.Item(productId, 1), new ReserveStockCommand.Item(productId, 2))))
                 .isInstanceOf(InvalidMessageException.class);
         verifyNoInteractions(productRepository, stockReservationRepository, outboxWriter);
+    }
+
+    @Test
+    void release_activeReservations_restoresStockAndWritesStockReleasedReply() {
+        Product keyboard = product(7);
+        Product mouse = product(0);
+        StockReservation keyboardReservation = StockReservation.create(ORDER_ID, keyboard.getId(), 3, NOW);
+        StockReservation mouseReservation = StockReservation.create(ORDER_ID, mouse.getId(), 5, NOW);
+        when(stockReservationRepository.findByOrderIdAndReleasedAtIsNull(ORDER_ID))
+                .thenReturn(List.of(keyboardReservation, mouseReservation));
+        when(productRepository.findByIdInOrderById(List.of(keyboard.getId(), mouse.getId())))
+                .thenReturn(List.of(keyboard, mouse));
+
+        stockReservationService.release(releaseEnvelope(ORDER_ID));
+
+        assertThat(keyboard.getAvailableQuantity()).isEqualTo(10);
+        assertThat(mouse.getAvailableQuantity()).isEqualTo(5);
+        assertThat(keyboardReservation.getReleasedAt()).isEqualTo(NOW);
+        assertThat(mouseReservation.getReleasedAt()).isEqualTo(NOW);
+        MessageEnvelope<?> reply = captureReply(Topics.INVENTORY_STOCK_RELEASED_REPLY);
+        assertThat(reply.metadata().eventType()).isEqualTo(StockReleased.EVENT_TYPE);
+        assertThat(reply.payload()).isEqualTo(new StockReleased(ORDER_ID));
+    }
+
+    @Test
+    void release_noActiveReservation_writesStockReleasedReplyWithoutChangingStock() {
+        when(stockReservationRepository.findByOrderIdAndReleasedAtIsNull(ORDER_ID)).thenReturn(List.of());
+
+        stockReservationService.release(releaseEnvelope(ORDER_ID));
+
+        verifyNoInteractions(productRepository);
+        MessageEnvelope<?> reply = captureReply(Topics.INVENTORY_STOCK_RELEASED_REPLY);
+        assertThat(reply.payload()).isEqualTo(new StockReleased(ORDER_ID));
+    }
+
+    @Test
+    void release_nullOrderId_throwsInvalidMessageException() {
+        assertThatThrownBy(() -> stockReservationService.release(releaseEnvelope(null)))
+                .isInstanceOf(InvalidMessageException.class);
+        verifyNoInteractions(productRepository, stockReservationRepository, outboxWriter);
+    }
+
+    private MessageEnvelope<ReleaseStockCommand> releaseEnvelope(UUID orderId) {
+        MessageMetadata metadata = new MessageMetadata(UUID.randomUUID(), CORRELATION_ID, ReleaseStockCommand.EVENT_TYPE, NOW);
+        return new MessageEnvelope<>(metadata, new ReleaseStockCommand(orderId));
     }
 
     private MessageEnvelope<?> captureReply(String topic) {

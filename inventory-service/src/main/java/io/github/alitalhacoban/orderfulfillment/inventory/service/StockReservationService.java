@@ -3,7 +3,9 @@ package io.github.alitalhacoban.orderfulfillment.inventory.service;
 import io.github.alitalhacoban.orderfulfillment.common.events.MessageEnvelope;
 import io.github.alitalhacoban.orderfulfillment.common.events.MessageMetadata;
 import io.github.alitalhacoban.orderfulfillment.common.events.Topics;
+import io.github.alitalhacoban.orderfulfillment.common.events.command.ReleaseStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveStockCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReleased;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReservationFailed;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReserved;
 import io.github.alitalhacoban.orderfulfillment.inventory.entity.Product;
@@ -23,6 +25,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -58,8 +62,38 @@ public class StockReservationService {
             stockReservationRepository.save(StockReservation.create(command.orderId(), product.getId(), quantity, now));
         }
         log.info("Reserved stock for order id={}", command.orderId());
-        reply(envelope, Topics.INVENTORY_STOCK_RESERVED_REPLY, StockReserved.EVENT_TYPE,
+        reply(envelope, command.orderId(), Topics.INVENTORY_STOCK_RESERVED_REPLY, StockReserved.EVENT_TYPE,
                 new StockReserved(command.orderId()));
+    }
+
+    @Transactional
+    public void release(MessageEnvelope<ReleaseStockCommand> envelope) {
+        UUID orderId = envelope.payload().orderId();
+        if (orderId == null) {
+            throw new InvalidMessageException("ReleaseStockCommand requires orderId");
+        }
+
+        List<StockReservation> reservations = stockReservationRepository.findByOrderIdAndReleasedAtIsNull(orderId);
+        if (reservations.isEmpty()) {
+            log.info("No active stock reservation to release for order id={}", orderId);
+        } else {
+            releaseReservations(reservations);
+            log.info("Released stock for order id={}", orderId);
+        }
+        reply(envelope, orderId, Topics.INVENTORY_STOCK_RELEASED_REPLY, StockReleased.EVENT_TYPE,
+                new StockReleased(orderId));
+    }
+
+    private void releaseReservations(List<StockReservation> reservations) {
+        Map<UUID, Product> productsById = productRepository.findByIdInOrderById(
+                        reservations.stream().map(StockReservation::getProductId).toList())
+                .stream()
+                .collect(Collectors.toMap(Product::getId, Function.identity()));
+        Instant now = Instant.now(clock);
+        for (StockReservation reservation : reservations) {
+            productsById.get(reservation.getProductId()).release(reservation.getQuantity());
+            reservation.release(now);
+        }
     }
 
     private Map<UUID, Integer> requestedQuantities(ReserveStockCommand command) {
@@ -83,12 +117,12 @@ public class StockReservationService {
     private void replyFailed(MessageEnvelope<ReserveStockCommand> envelope, StockReservationFailed.Reason reason) {
         UUID orderId = envelope.payload().orderId();
         log.info("Stock reservation failed for order id={} reason={}", orderId, reason);
-        reply(envelope, Topics.INVENTORY_STOCK_RESERVATION_FAILED_REPLY, StockReservationFailed.EVENT_TYPE,
+        reply(envelope, orderId, Topics.INVENTORY_STOCK_RESERVATION_FAILED_REPLY, StockReservationFailed.EVENT_TYPE,
                 new StockReservationFailed(orderId, reason));
     }
 
-    private void reply(MessageEnvelope<ReserveStockCommand> envelope, String topic, String eventType, Object payload) {
-        MessageMetadata metadata = MessageMetadata.create(envelope.metadata().correlationId(), eventType, clock);
-        outboxWriter.save(topic, AGGREGATE_TYPE, envelope.payload().orderId(), new MessageEnvelope<>(metadata, payload));
+    private void reply(MessageEnvelope<?> command, UUID orderId, String topic, String eventType, Object payload) {
+        MessageMetadata metadata = MessageMetadata.create(command.metadata().correlationId(), eventType, clock);
+        outboxWriter.save(topic, AGGREGATE_TYPE, orderId, new MessageEnvelope<>(metadata, payload));
     }
 }

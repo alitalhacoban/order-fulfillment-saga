@@ -27,4 +27,12 @@ public class KafkaTopicConfig {
                 .replicas(REPLICAS)
                 .build();
     }
+
+    @Bean
+    NewTopic stockReleasedReplyTopic() {
+        return TopicBuilder.name(Topics.INVENTORY_STOCK_RELEASED_REPLY)
+                .partitions(PARTITIONS)
+                .replicas(REPLICAS)
+                .build();
+    }
 }

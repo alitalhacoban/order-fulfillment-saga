@@ -25,6 +25,15 @@ class ProductTest {
     }
 
     @Test
+    void release_positiveQuantity_increasesAvailableQuantity() {
+        Product product = product(2);
+
+        product.release(3);
+
+        assertThat(product.getAvailableQuantity()).isEqualTo(5);
+    }
+
+    @Test
     void hasAvailable_quantityAboveStock_returnsFalse() {
         Product product = product(2);
 

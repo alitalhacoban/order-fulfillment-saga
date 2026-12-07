@@ -48,4 +48,8 @@ public class Product {
         }
         availableQuantity -= quantity;
     }
+
+    public void release(int quantity) {
+        availableQuantity += quantity;
+    }
 }

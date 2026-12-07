@@ -1,0 +1,11 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0006-add-released-at-to-stock-reservation
+      author: order-fulfillment-saga
+      changes:
+        - addColumn:
+            tableName: stock_reservation
+            columns:
+              - column:
+                  name: released_at
+                  type: timestamptz
