@@ -4,7 +4,9 @@ An order fulfillment system built with microservices. A user places an order, st
 payment is taken and shipping is started, all coordinated as a distributed transaction with the
 **Saga Orchestration** pattern.
 
-> Work in progress. See the roadmap in [CLAUDE.md](CLAUDE.md#8-roadmap).
+> **Status: work in progress.** Done: the four business services, the saga orchestrator with compensation
+> and timeouts, transactional outbox and inbox, Kafka retry with dead letter topics, and the gRPC price/stock
+> lookup. Planned: `api-gateway`, Keycloak (JWT) security, `notification-service`, architecture diagram.
 
 ## Goals
 
@@ -41,11 +43,94 @@ Outbox and inbox infrastructure is not shared: each service keeps its own copy i
 - **Headers:** `messageId` (UUID), `correlationId` (UUID, the order id), `eventType` (plain contract name such as
   `ReserveStockCommand`), `occurredAt` (ISO-8601 UTC). All values are UTF-8 strings.
 - **Value:** the payload alone, as a JSON string.
+- **Key:** the order id, so all messages of one order stay ordered within a partition.
+
+## Saga
+
+The orchestrator lives in `order-service` (`saga` package). It is stateless: the saga state is the order's
+`status`, and every transition is also recorded in `order_status_history` (with a reason for cancellations).
+Commands are written to the outbox in the same transaction as the status change.
+
+```
+POST /orders
+  → PENDING          → ReserveStockCommand   → inventory
+  ← StockReserved    → STOCK_RESERVED        → ProcessPaymentCommand → payment
+  ← PaymentCompleted → PAID                  → CreateShipmentCommand → shipping
+  ← ShipmentCreated  → CONFIRMED             + OrderConfirmed event
+```
+
+Order statuses: `PENDING`, `STOCK_RESERVED`, `PAID`, `CONFIRMED`, `CANCELLING`, `CANCELLED`,
+`CANCELLATION_FAILED`. `CONFIRMED`, `CANCELLED` and `CANCELLATION_FAILED` are final.
+
+### Compensation
+
+| Failure | Compensation | Final status |
+|---|---|---|
+| `StockReservationFailed` | — | `CANCELLED` |
+| `PaymentFailed` | `ReleaseStockCommand` | `CANCELLED` |
+| `ShipmentFailed` | `RefundPaymentCommand` → `ReleaseStockCommand` | `CANCELLED` |
+| `PaymentRefundFailed` (during compensation) | stops; stock stays reserved | `CANCELLATION_FAILED` (manual intervention) |
+
+While compensating, the order is `CANCELLING`; the next compensation step follows from the reply type
+(`PaymentRefunded` → release stock, `StockReleased` → `CANCELLED`).
+
+### Timeouts
+
+`SagaTimeoutChecker` cancels orders stuck in `PENDING`, `STOCK_RESERVED` or `PAID` longer than
+`saga.timeout.step-timeout` (default `60s`). The order moves to `CANCELLING` and compensation starts from the
+step it was waiting on:
+
+| Stuck in | First compensation |
+|---|---|
+| `PENDING` | `ReleaseStockCommand` |
+| `STOCK_RESERVED` | `RefundPaymentCommand` → `ReleaseStockCommand` |
+| `PAID` | `CancelShipmentCommand` → `RefundPaymentCommand` → `ReleaseStockCommand` |
+
+Since topics do not guarantee ordering between each other, a successful reply may arrive after the order was
+cancelled. In that case the orchestrator sends the matching compensation again (`StockReserved` → release,
+`PaymentCompleted` → refund, `ShipmentCreated` → cancel shipment) and leaves the status unchanged.
+All compensation commands are idempotent, so repeating them is safe.
+
+## Reliability
+
+- **Transactional outbox:** business data and outgoing messages are written in the same transaction; services
+  never publish to Kafka directly. A polling publisher (`@Scheduled`, `SELECT ... FOR UPDATE SKIP LOCKED`, safe
+  with several instances) sends them with `acks=all` and an idempotent producer. Failed sends are retried with
+  exponential backoff (1s doubling up to 60s); after 15 attempts (about 9–10 minutes) the message becomes
+  `FAILED` and is no longer retried. Recovery is a manual SQL step, see
+  [docs/outbox-failed-recovery.md](docs/outbox-failed-recovery.md) (in Turkish).
+- **Inbox (idempotent consumer):** delivery is at-least-once. Each consumer records the `messageId` in
+  `inbox_message` in the same transaction as its work, so duplicates are skipped. Commands repeated with a new
+  `messageId` (e.g. a second `ProcessPaymentCommand` for the same order) return the stored result instead of
+  acting twice.
+- **Consumer retry and DLT:** a failing message is retried 3 times (1s, 2s, 4s) and then published to
+  `<topic>-dlt`. Malformed messages (`InvalidMessageException`) go to the DLT without retries.
+- **Cleanup:** `MessageCleanupJob` deletes `PUBLISHED` outbox and processed inbox rows older than 7 days, in
+  batches. `PENDING` and `FAILED` rows are never deleted.
+- **Concurrency:** stock reservation locks products with `SELECT ... FOR UPDATE` in id order (all-or-nothing),
+  so parallel orders for the same product never oversell or deadlock.
+
+### Configuration
+
+Defaults from `application.properties`:
+
+| Property | Default | Services |
+|---|---|---|
+| `outbox.publisher.poll-interval` / `batch-size` | `1s` / `100` | all |
+| `outbox.publisher.max-attempts` | `15` | all |
+| `outbox.publisher.retry-initial-delay` / `retry-max-delay` | `1s` / `60s` | all |
+| `outbox.publisher.send-timeout` | `10s` | all |
+| `message.cleanup.interval` / `retention` / `batch-size` | `1m` / `7d` / `1000` | all |
+| `saga.timeout.step-timeout` / `check-interval` / `batch-size` | `60s` / `10s` / `100` | order |
+| `payment.mock.delay` | `5s` | payment |
+| `shipping.max-items-per-shipment` | `10` | shipping |
 
 ## Tech Stack
 
-Java 21, Spring Boot 4.1, Spring Cloud 2025.1, Maven (multi-module), PostgreSQL (database per service),
-Liquibase, Spring Data JPA, Apache Kafka (KRaft), gRPC, Keycloak, Testcontainers, Docker Compose.
+Java 21, Spring Boot 4.1, Maven (multi-module), PostgreSQL (database per service), Liquibase,
+Spring Data JPA, Apache Kafka (KRaft), Spring gRPC, JUnit 5, Mockito, Testcontainers, Docker Compose.
+
+Planned: Spring Cloud Gateway (Spring Cloud 2025.1) and Keycloak.
 
 ## Prerequisites
 
@@ -129,9 +214,9 @@ Unit prices and the currency come from inventory (gRPC `ProductService.GetProduc
 An unknown product, insufficient stock or mixed currencies return `422`; an unreachable inventory returns `503`.
 The stock check is a fast pre-check: the saga's stock reservation remains the final decision.
 
-With all four services running, the saga drives the order through the happy path:
-`StockReserved → ProcessPaymentCommand`, `PaymentCompleted → CreateShipmentCommand`,
-`ShipmentCreated → CONFIRMED` plus an `OrderConfirmed` event on `order.order-confirmed.event.v1`.
+With all four services running, the saga drives the order to `CONFIRMED` (with an `OrderConfirmed` event on
+`order.order-confirmed.event.v1`) or, on failure, through compensation to `CANCELLED` / `CANCELLATION_FAILED`;
+see [Saga](#saga). `GET /orders/{id}` returns whichever status the order is currently in, including `CANCELLING`.
 
 ### Inventory Service (`http://localhost:8082`)
 
@@ -171,5 +256,6 @@ An unknown `sort` property returns `400`.
 
 Import `postman/order-fulfillment-saga.postman_collection.json` and `postman/local.postman_environment.json`,
 then select the `order-fulfillment-saga (local)` environment. **Create Order** stores the new id in `orderId`
-for **Get Order**. **Create Order - insufficient stock** shows the `422` stock pre-check. **List Products** shows
-the seeded products and their stock.
+for **Get Order**. **Create Order - insufficient stock** shows the `422` stock pre-check and
+**Create Order - validation error** a `400` with field errors. **List Products** shows the seeded products and their
+stock; **List Products - invalid sort** shows the `400` for an unknown sort property.
