@@ -3,7 +3,9 @@ package io.github.alitalhacoban.orderfulfillment.shipping.service;
 import io.github.alitalhacoban.orderfulfillment.common.events.MessageEnvelope;
 import io.github.alitalhacoban.orderfulfillment.common.events.MessageMetadata;
 import io.github.alitalhacoban.orderfulfillment.common.events.Topics;
+import io.github.alitalhacoban.orderfulfillment.common.events.command.CancelShipmentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.CreateShipmentCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentCancelled;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentCreated;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentFailed;
 import io.github.alitalhacoban.orderfulfillment.shipping.entity.Shipment;
@@ -125,6 +127,54 @@ class ShipmentServiceTest {
         verifyNoInteractions(shipmentRepository, outboxWriter);
     }
 
+    @Test
+    void cancel_activeShipment_setsCancelledAtAndWritesShipmentCancelledReply() {
+        Shipment shipment = Shipment.create(ORDER_ID, "SHP-0123456789AB", NOW.minusSeconds(60));
+        when(shipmentRepository.findWithLockByOrderId(ORDER_ID)).thenReturn(Optional.of(shipment));
+
+        shipmentService.cancel(cancelEnvelope(new CancelShipmentCommand(ORDER_ID)));
+
+        assertThat(shipment.getCancelledAt()).isEqualTo(NOW);
+        MessageEnvelope<?> reply = captureReply(Topics.SHIPPING_SHIPMENT_CANCELLED_REPLY);
+        assertThat(reply.metadata().eventType()).isEqualTo(ShipmentCancelled.EVENT_TYPE);
+        assertThat(reply.metadata().correlationId()).isEqualTo(CORRELATION_ID);
+        assertThat(reply.metadata().occurredAt()).isEqualTo(NOW);
+        assertThat(reply.payload()).isEqualTo(new ShipmentCancelled(ORDER_ID));
+    }
+
+    @Test
+    void cancel_alreadyCancelled_keepsCancelledAtAndRepliesCancelled() {
+        Instant cancelledAt = NOW.minusSeconds(30);
+        Shipment shipment = Shipment.create(ORDER_ID, "SHP-0123456789AB", NOW.minusSeconds(60));
+        shipment.cancel(cancelledAt);
+        when(shipmentRepository.findWithLockByOrderId(ORDER_ID)).thenReturn(Optional.of(shipment));
+
+        shipmentService.cancel(cancelEnvelope(new CancelShipmentCommand(ORDER_ID)));
+
+        assertThat(shipment.getCancelledAt()).isEqualTo(cancelledAt);
+        assertThat(captureReply(Topics.SHIPPING_SHIPMENT_CANCELLED_REPLY).payload())
+                .isEqualTo(new ShipmentCancelled(ORDER_ID));
+    }
+
+    @Test
+    void cancel_noShipment_repliesCancelledWithoutChanges() {
+        when(shipmentRepository.findWithLockByOrderId(ORDER_ID)).thenReturn(Optional.empty());
+
+        shipmentService.cancel(cancelEnvelope(new CancelShipmentCommand(ORDER_ID)));
+
+        verify(shipmentRepository, never()).save(any());
+        assertThat(captureReply(Topics.SHIPPING_SHIPMENT_CANCELLED_REPLY).payload())
+                .isEqualTo(new ShipmentCancelled(ORDER_ID));
+    }
+
+    @Test
+    void cancel_nullOrderId_throwsInvalidMessageException() {
+        assertThatThrownBy(() -> shipmentService.cancel(cancelEnvelope(new CancelShipmentCommand(null))))
+                .isInstanceOf(InvalidMessageException.class);
+
+        verifyNoInteractions(shipmentRepository, outboxWriter);
+    }
+
     static Stream<Arguments> invalidCommands() {
         UUID productId = UUID.randomUUID();
         return Stream.of(
@@ -149,6 +199,12 @@ class ShipmentServiceTest {
     private MessageEnvelope<CreateShipmentCommand> envelope(CreateShipmentCommand command) {
         MessageMetadata metadata = new MessageMetadata(
                 UUID.randomUUID(), CORRELATION_ID, CreateShipmentCommand.EVENT_TYPE, NOW);
+        return new MessageEnvelope<>(metadata, command);
+    }
+
+    private MessageEnvelope<CancelShipmentCommand> cancelEnvelope(CancelShipmentCommand command) {
+        MessageMetadata metadata = new MessageMetadata(
+                UUID.randomUUID(), CORRELATION_ID, CancelShipmentCommand.EVENT_TYPE, NOW);
         return new MessageEnvelope<>(metadata, command);
     }
 

@@ -3,7 +3,9 @@ package io.github.alitalhacoban.orderfulfillment.shipping.service;
 import io.github.alitalhacoban.orderfulfillment.common.events.MessageEnvelope;
 import io.github.alitalhacoban.orderfulfillment.common.events.MessageMetadata;
 import io.github.alitalhacoban.orderfulfillment.common.events.Topics;
+import io.github.alitalhacoban.orderfulfillment.common.events.command.CancelShipmentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.CreateShipmentCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentCancelled;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentCreated;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentFailed;
 import io.github.alitalhacoban.orderfulfillment.shipping.entity.Shipment;
@@ -73,6 +75,26 @@ public class ShipmentService {
                 Shipment.create(orderId, newTrackingNumber(), Instant.now(clock)));
         log.info("Created shipment for order id={} trackingNumber={}", orderId, shipment.getTrackingNumber());
         replyCreated(envelope, shipment);
+    }
+
+    @Transactional
+    public void cancel(MessageEnvelope<CancelShipmentCommand> envelope) {
+        UUID orderId = envelope.payload().orderId();
+        if (orderId == null) {
+            throw new InvalidMessageException("CancelShipmentCommand requires orderId");
+        }
+
+        Optional<Shipment> active = shipmentRepository.findWithLockByOrderId(orderId)
+                .filter(shipment -> shipment.getCancelledAt() == null);
+        if (active.isEmpty()) {
+            log.info("No active shipment to cancel for order id={}", orderId);
+        } else {
+            active.get().cancel(Instant.now(clock));
+            log.info("Cancelled shipment for order id={} trackingNumber={}",
+                    orderId, active.get().getTrackingNumber());
+        }
+        reply(envelope, orderId, Topics.SHIPPING_SHIPMENT_CANCELLED_REPLY, ShipmentCancelled.EVENT_TYPE,
+                new ShipmentCancelled(orderId));
     }
 
     private long totalQuantity(CreateShipmentCommand command) {

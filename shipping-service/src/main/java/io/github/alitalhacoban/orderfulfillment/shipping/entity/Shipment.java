@@ -35,6 +35,9 @@ public class Shipment {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "cancelled_at")
+    private Instant cancelledAt;
+
     public static Shipment create(UUID orderId, String trackingNumber, Instant now) {
         Shipment shipment = new Shipment();
         shipment.id = UUID.randomUUID();
@@ -42,5 +45,12 @@ public class Shipment {
         shipment.trackingNumber = trackingNumber;
         shipment.createdAt = now;
         return shipment;
+    }
+
+    public void cancel(Instant now) {
+        if (cancelledAt != null) {
+            throw new IllegalStateException("Shipment " + id + " is already cancelled");
+        }
+        cancelledAt = now;
     }
 }

@@ -39,7 +39,20 @@ class ShipmentRepositoryIntegrationTest {
                 "SELECT column_name FROM information_schema.columns WHERE table_name = 'shipment'",
                 String.class);
 
-        assertThat(columns).containsExactlyInAnyOrder("id", "order_id", "tracking_number", "version", "created_at");
+        assertThat(columns).containsExactlyInAnyOrder("id", "order_id", "tracking_number", "version", "created_at", "cancelled_at");
+    }
+
+    @Test
+    void save_cancelledShipment_persistsCancelledAt() {
+        Shipment shipment = shipmentRepository.saveAndFlush(shipment(UUID.randomUUID(), "SHP-000000000005"));
+        Instant cancelledAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        shipment.cancel(cancelledAt);
+        shipmentRepository.saveAndFlush(shipment);
+
+        Shipment found = shipmentRepository.findByOrderId(shipment.getOrderId()).orElseThrow();
+
+        assertThat(found.getCancelledAt()).isEqualTo(cancelledAt);
+        assertThat(found.getVersion()).isEqualTo(1L);
     }
 
     @Test
@@ -52,6 +65,7 @@ class ShipmentRepositoryIntegrationTest {
         assertThat(found.getTrackingNumber()).isEqualTo("SHP-000000000001");
         assertThat(found.getCreatedAt()).isEqualTo(shipment.getCreatedAt());
         assertThat(found.getVersion()).isZero();
+        assertThat(found.getCancelledAt()).isNull();
     }
 
     @Test

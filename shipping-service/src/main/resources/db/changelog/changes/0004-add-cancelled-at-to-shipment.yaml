@@ -1,0 +1,11 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0004-add-cancelled-at-to-shipment
+      author: order-fulfillment-saga
+      changes:
+        - addColumn:
+            tableName: shipment
+            columns:
+              - column:
+                  name: cancelled_at
+                  type: timestamptz

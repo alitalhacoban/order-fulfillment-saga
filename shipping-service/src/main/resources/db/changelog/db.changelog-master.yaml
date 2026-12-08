@@ -8,3 +8,6 @@ databaseChangeLog:
   - include:
       file: changes/0003-create-shipment-table.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/0004-add-cancelled-at-to-shipment.yaml
+      relativeToChangelogFile: true

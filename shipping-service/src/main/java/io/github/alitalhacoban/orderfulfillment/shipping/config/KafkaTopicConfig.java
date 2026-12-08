@@ -27,4 +27,12 @@ public class KafkaTopicConfig {
                 .replicas(REPLICAS)
                 .build();
     }
+
+    @Bean
+    NewTopic shipmentCancelledReplyTopic() {
+        return TopicBuilder.name(Topics.SHIPPING_SHIPMENT_CANCELLED_REPLY)
+                .partitions(PARTITIONS)
+                .replicas(REPLICAS)
+                .build();
+    }
 }
