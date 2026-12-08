@@ -2,6 +2,8 @@ package io.github.alitalhacoban.orderfulfillment.order.mapper;
 
 import io.github.alitalhacoban.orderfulfillment.common.events.command.CreateShipmentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ProcessPaymentCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.command.RefundPaymentCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.command.ReleaseStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderConfirmed;
 import io.github.alitalhacoban.orderfulfillment.order.dto.CreateOrderRequest;
@@ -56,6 +58,14 @@ public class OrderMapper {
                 order.getItems().stream()
                         .map(item -> new CreateShipmentCommand.Item(item.getProductId(), item.getQuantity()))
                         .toList());
+    }
+
+    public RefundPaymentCommand toRefundPaymentCommand(Order order) {
+        return new RefundPaymentCommand(order.getId());
+    }
+
+    public ReleaseStockCommand toReleaseStockCommand(Order order) {
+        return new ReleaseStockCommand(order.getId());
     }
 
     public OrderConfirmed toOrderConfirmed(Order order) {

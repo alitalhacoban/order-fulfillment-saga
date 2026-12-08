@@ -4,10 +4,18 @@ import io.github.alitalhacoban.orderfulfillment.common.events.MessageHeaderNames
 import io.github.alitalhacoban.orderfulfillment.common.events.Topics;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.CreateShipmentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ProcessPaymentCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.command.RefundPaymentCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.command.ReleaseStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderConfirmed;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentCompleted;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentFailed;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentRefundFailed;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentRefunded;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentCreated;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentFailed;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReleased;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReservationFailed;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReserved;
 import io.github.alitalhacoban.orderfulfillment.order.TestcontainersConfiguration;
 import io.github.alitalhacoban.orderfulfillment.order.dto.CreateOrderRequest;
@@ -144,6 +152,133 @@ class OrderSagaIntegrationTest {
                 .containsExactly(Topics.INVENTORY_RESERVE_STOCK_COMMAND, Topics.PAYMENT_PROCESS_PAYMENT_COMMAND);
     }
 
+    @Test
+    void stockReservationFailed_pendingOrder_cancelsWithoutCompensation() throws Exception {
+        UUID orderId = createOrder();
+
+        send(Topics.INVENTORY_STOCK_RESERVATION_FAILED_REPLY, UUID.randomUUID(), orderId,
+                StockReservationFailed.EVENT_TYPE,
+                new StockReservationFailed(orderId, StockReservationFailed.Reason.INSUFFICIENT_STOCK));
+        awaitStatus(orderId, OrderStatus.CANCELLED);
+
+        assertThat(outboxOf(orderId))
+                .extracting(OutboxMessage::getTopic)
+                .containsExactly(Topics.INVENTORY_RESERVE_STOCK_COMMAND);
+        assertThat(historyRepository.findByOrderIdOrderByOccurredAt(orderId))
+                .extracting(OrderStatusHistory::getFromStatus, OrderStatusHistory::getToStatus,
+                        OrderStatusHistory::getReason)
+                .containsExactly(
+                        tuple(null, OrderStatus.PENDING, null),
+                        tuple(OrderStatus.PENDING, OrderStatus.CANCELLED, "INSUFFICIENT_STOCK"));
+    }
+
+    @Test
+    void paymentFailed_stockReservedOrder_releasesStockAndCancels() throws Exception {
+        UUID orderId = createOrder();
+        send(Topics.INVENTORY_STOCK_RESERVED_REPLY, UUID.randomUUID(), orderId,
+                StockReserved.EVENT_TYPE, new StockReserved(orderId));
+        awaitStatus(orderId, OrderStatus.STOCK_RESERVED);
+
+        send(Topics.PAYMENT_PAYMENT_FAILED_REPLY, UUID.randomUUID(), orderId,
+                PaymentFailed.EVENT_TYPE, new PaymentFailed(orderId, PaymentFailed.Reason.DECLINED));
+        awaitStatus(orderId, OrderStatus.CANCELLING);
+        send(Topics.INVENTORY_STOCK_RELEASED_REPLY, UUID.randomUUID(), orderId,
+                StockReleased.EVENT_TYPE, new StockReleased(orderId));
+        awaitStatus(orderId, OrderStatus.CANCELLED);
+
+        List<OutboxMessage> messages = outboxOf(orderId);
+        assertThat(messages)
+                .extracting(OutboxMessage::getTopic, OutboxMessage::getEventType)
+                .containsExactly(
+                        tuple(Topics.INVENTORY_RESERVE_STOCK_COMMAND, ReserveStockCommand.EVENT_TYPE),
+                        tuple(Topics.PAYMENT_PROCESS_PAYMENT_COMMAND, ProcessPaymentCommand.EVENT_TYPE),
+                        tuple(Topics.INVENTORY_RELEASE_STOCK_COMMAND, ReleaseStockCommand.EVENT_TYPE));
+        assertThat(messages.get(2).getCorrelationId()).isEqualTo(orderId);
+        assertThat(jsonMapper.readValue(messages.get(2).getPayload(), ReleaseStockCommand.class))
+                .isEqualTo(new ReleaseStockCommand(orderId));
+        assertThat(historyRepository.findByOrderIdOrderByOccurredAt(orderId))
+                .extracting(OrderStatusHistory::getFromStatus, OrderStatusHistory::getToStatus,
+                        OrderStatusHistory::getReason)
+                .containsExactly(
+                        tuple(null, OrderStatus.PENDING, null),
+                        tuple(OrderStatus.PENDING, OrderStatus.STOCK_RESERVED, null),
+                        tuple(OrderStatus.STOCK_RESERVED, OrderStatus.CANCELLING, "DECLINED"),
+                        tuple(OrderStatus.CANCELLING, OrderStatus.CANCELLED, null));
+    }
+
+    @Test
+    void shipmentFailed_paidOrder_refundsPaymentThenReleasesStockAndCancels() throws Exception {
+        UUID orderId = createPaidOrder();
+
+        send(Topics.SHIPPING_SHIPMENT_FAILED_REPLY, UUID.randomUUID(), orderId,
+                ShipmentFailed.EVENT_TYPE, new ShipmentFailed(orderId, ShipmentFailed.Reason.CAPACITY_EXCEEDED));
+        awaitStatus(orderId, OrderStatus.CANCELLING);
+        await(() -> outboxOf(orderId).size() == 4);
+        send(Topics.PAYMENT_PAYMENT_REFUNDED_REPLY, UUID.randomUUID(), orderId,
+                PaymentRefunded.EVENT_TYPE, new PaymentRefunded(orderId));
+        await(() -> outboxOf(orderId).size() == 5);
+        send(Topics.INVENTORY_STOCK_RELEASED_REPLY, UUID.randomUUID(), orderId,
+                StockReleased.EVENT_TYPE, new StockReleased(orderId));
+        awaitStatus(orderId, OrderStatus.CANCELLED);
+
+        List<OutboxMessage> messages = outboxOf(orderId);
+        assertThat(messages)
+                .extracting(OutboxMessage::getTopic, OutboxMessage::getEventType)
+                .containsExactly(
+                        tuple(Topics.INVENTORY_RESERVE_STOCK_COMMAND, ReserveStockCommand.EVENT_TYPE),
+                        tuple(Topics.PAYMENT_PROCESS_PAYMENT_COMMAND, ProcessPaymentCommand.EVENT_TYPE),
+                        tuple(Topics.SHIPPING_CREATE_SHIPMENT_COMMAND, CreateShipmentCommand.EVENT_TYPE),
+                        tuple(Topics.PAYMENT_REFUND_PAYMENT_COMMAND, RefundPaymentCommand.EVENT_TYPE),
+                        tuple(Topics.INVENTORY_RELEASE_STOCK_COMMAND, ReleaseStockCommand.EVENT_TYPE));
+        assertThat(jsonMapper.readValue(messages.get(3).getPayload(), RefundPaymentCommand.class))
+                .isEqualTo(new RefundPaymentCommand(orderId));
+        assertThat(historyRepository.findByOrderIdOrderByOccurredAt(orderId))
+                .extracting(OrderStatusHistory::getFromStatus, OrderStatusHistory::getToStatus,
+                        OrderStatusHistory::getReason)
+                .containsExactly(
+                        tuple(null, OrderStatus.PENDING, null),
+                        tuple(OrderStatus.PENDING, OrderStatus.STOCK_RESERVED, null),
+                        tuple(OrderStatus.STOCK_RESERVED, OrderStatus.PAID, null),
+                        tuple(OrderStatus.PAID, OrderStatus.CANCELLING, "CAPACITY_EXCEEDED"),
+                        tuple(OrderStatus.CANCELLING, OrderStatus.CANCELLED, null));
+    }
+
+    @Test
+    void paymentRefundFailed_cancellingOrder_marksCancellationFailedWithoutReleasingStock() throws Exception {
+        UUID orderId = createPaidOrder();
+        send(Topics.SHIPPING_SHIPMENT_FAILED_REPLY, UUID.randomUUID(), orderId,
+                ShipmentFailed.EVENT_TYPE, new ShipmentFailed(orderId, ShipmentFailed.Reason.CAPACITY_EXCEEDED));
+        awaitStatus(orderId, OrderStatus.CANCELLING);
+
+        send(Topics.PAYMENT_PAYMENT_REFUND_FAILED_REPLY, UUID.randomUUID(), orderId,
+                PaymentRefundFailed.EVENT_TYPE, new PaymentRefundFailed(orderId, PaymentRefundFailed.Reason.DECLINED));
+        awaitStatus(orderId, OrderStatus.CANCELLATION_FAILED);
+
+        assertThat(outboxOf(orderId))
+                .extracting(OutboxMessage::getTopic)
+                .containsExactly(
+                        Topics.INVENTORY_RESERVE_STOCK_COMMAND,
+                        Topics.PAYMENT_PROCESS_PAYMENT_COMMAND,
+                        Topics.SHIPPING_CREATE_SHIPMENT_COMMAND,
+                        Topics.PAYMENT_REFUND_PAYMENT_COMMAND);
+        assertThat(historyRepository.findByOrderIdOrderByOccurredAt(orderId))
+                .last()
+                .extracting(OrderStatusHistory::getFromStatus, OrderStatusHistory::getToStatus,
+                        OrderStatusHistory::getReason)
+                .containsExactly(OrderStatus.CANCELLING, OrderStatus.CANCELLATION_FAILED, "DECLINED");
+    }
+
+    private UUID createPaidOrder() throws Exception {
+        UUID orderId = createOrder();
+        send(Topics.INVENTORY_STOCK_RESERVED_REPLY, UUID.randomUUID(), orderId,
+                StockReserved.EVENT_TYPE, new StockReserved(orderId));
+        awaitStatus(orderId, OrderStatus.STOCK_RESERVED);
+        send(Topics.PAYMENT_PAYMENT_COMPLETED_REPLY, UUID.randomUUID(), orderId,
+                PaymentCompleted.EVENT_TYPE, new PaymentCompleted(orderId));
+        awaitStatus(orderId, OrderStatus.PAID);
+        return orderId;
+    }
+
     private UUID createOrder() {
         return orderService.createOrder(new CreateOrderRequest(UUID.randomUUID(), "EUR",
                 List.of(new OrderItemRequest(PRODUCT_ID, 2, new BigDecimal("10.50"))))).id();
@@ -198,6 +333,36 @@ class OrderSagaIntegrationTest {
         @Bean
         NewTopic shipmentCreatedReplyTopic() {
             return TopicBuilder.name(Topics.SHIPPING_SHIPMENT_CREATED_REPLY).partitions(3).replicas(1).build();
+        }
+
+        @Bean
+        NewTopic stockReservationFailedReplyTopic() {
+            return TopicBuilder.name(Topics.INVENTORY_STOCK_RESERVATION_FAILED_REPLY).partitions(3).replicas(1).build();
+        }
+
+        @Bean
+        NewTopic stockReleasedReplyTopic() {
+            return TopicBuilder.name(Topics.INVENTORY_STOCK_RELEASED_REPLY).partitions(3).replicas(1).build();
+        }
+
+        @Bean
+        NewTopic paymentFailedReplyTopic() {
+            return TopicBuilder.name(Topics.PAYMENT_PAYMENT_FAILED_REPLY).partitions(3).replicas(1).build();
+        }
+
+        @Bean
+        NewTopic paymentRefundedReplyTopic() {
+            return TopicBuilder.name(Topics.PAYMENT_PAYMENT_REFUNDED_REPLY).partitions(3).replicas(1).build();
+        }
+
+        @Bean
+        NewTopic paymentRefundFailedReplyTopic() {
+            return TopicBuilder.name(Topics.PAYMENT_PAYMENT_REFUND_FAILED_REPLY).partitions(3).replicas(1).build();
+        }
+
+        @Bean
+        NewTopic shipmentFailedReplyTopic() {
+            return TopicBuilder.name(Topics.SHIPPING_SHIPMENT_FAILED_REPLY).partitions(3).replicas(1).build();
         }
     }
 }

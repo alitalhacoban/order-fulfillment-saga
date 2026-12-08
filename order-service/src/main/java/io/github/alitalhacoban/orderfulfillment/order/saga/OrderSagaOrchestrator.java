@@ -5,10 +5,18 @@ import io.github.alitalhacoban.orderfulfillment.common.events.MessageMetadata;
 import io.github.alitalhacoban.orderfulfillment.common.events.Topics;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.CreateShipmentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ProcessPaymentCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.command.RefundPaymentCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.command.ReleaseStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderConfirmed;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentCompleted;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentFailed;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentRefundFailed;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentRefunded;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentCreated;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentFailed;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReleased;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReservationFailed;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReserved;
 import io.github.alitalhacoban.orderfulfillment.order.entity.Order;
 import io.github.alitalhacoban.orderfulfillment.order.entity.OrderStatus;
@@ -75,6 +83,67 @@ public class OrderSagaOrchestrator {
             send(order.getId(), envelope.metadata().correlationId(), Topics.ORDER_ORDER_CONFIRMED_EVENT,
                     OrderConfirmed.EVENT_TYPE, orderMapper.toOrderConfirmed(order));
         });
+    }
+
+    @Transactional
+    public void onStockReservationFailed(MessageEnvelope<StockReservationFailed> envelope) {
+        StockReservationFailed reply = envelope.payload();
+        String reason = requireReason(envelope, reply.reason());
+        findOrderInStatus(envelope, reply.orderId(), OrderStatus.PENDING).ifPresent(order ->
+                orderStateMachine.transition(order, OrderStatus.CANCELLED, reason));
+    }
+
+    @Transactional
+    public void onPaymentFailed(MessageEnvelope<PaymentFailed> envelope) {
+        PaymentFailed reply = envelope.payload();
+        String reason = requireReason(envelope, reply.reason());
+        findOrderInStatus(envelope, reply.orderId(), OrderStatus.STOCK_RESERVED).ifPresent(order -> {
+            orderStateMachine.transition(order, OrderStatus.CANCELLING, reason);
+            sendReleaseStock(order, envelope);
+        });
+    }
+
+    @Transactional
+    public void onShipmentFailed(MessageEnvelope<ShipmentFailed> envelope) {
+        ShipmentFailed reply = envelope.payload();
+        String reason = requireReason(envelope, reply.reason());
+        findOrderInStatus(envelope, reply.orderId(), OrderStatus.PAID).ifPresent(order -> {
+            orderStateMachine.transition(order, OrderStatus.CANCELLING, reason);
+            send(order.getId(), envelope.metadata().correlationId(), Topics.PAYMENT_REFUND_PAYMENT_COMMAND,
+                    RefundPaymentCommand.EVENT_TYPE, orderMapper.toRefundPaymentCommand(order));
+        });
+    }
+
+    @Transactional
+    public void onPaymentRefunded(MessageEnvelope<PaymentRefunded> envelope) {
+        findOrderInStatus(envelope, envelope.payload().orderId(), OrderStatus.CANCELLING)
+                .ifPresent(order -> sendReleaseStock(order, envelope));
+    }
+
+    @Transactional
+    public void onPaymentRefundFailed(MessageEnvelope<PaymentRefundFailed> envelope) {
+        PaymentRefundFailed reply = envelope.payload();
+        String reason = requireReason(envelope, reply.reason());
+        findOrderInStatus(envelope, reply.orderId(), OrderStatus.CANCELLING).ifPresent(order ->
+                orderStateMachine.transition(order, OrderStatus.CANCELLATION_FAILED, reason));
+    }
+
+    @Transactional
+    public void onStockReleased(MessageEnvelope<StockReleased> envelope) {
+        findOrderInStatus(envelope, envelope.payload().orderId(), OrderStatus.CANCELLING).ifPresent(order ->
+                orderStateMachine.transition(order, OrderStatus.CANCELLED, null));
+    }
+
+    private String requireReason(MessageEnvelope<?> envelope, Enum<?> reason) {
+        if (reason == null) {
+            throw new InvalidMessageException(envelope.metadata().eventType() + " requires reason");
+        }
+        return reason.name();
+    }
+
+    private void sendReleaseStock(Order order, MessageEnvelope<?> envelope) {
+        send(order.getId(), envelope.metadata().correlationId(), Topics.INVENTORY_RELEASE_STOCK_COMMAND,
+                ReleaseStockCommand.EVENT_TYPE, orderMapper.toReleaseStockCommand(order));
     }
 
     private Optional<Order> findOrderInStatus(MessageEnvelope<?> envelope, UUID orderId, OrderStatus expected) {

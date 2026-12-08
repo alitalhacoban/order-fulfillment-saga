@@ -5,10 +5,18 @@ import io.github.alitalhacoban.orderfulfillment.common.events.MessageMetadata;
 import io.github.alitalhacoban.orderfulfillment.common.events.Topics;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.CreateShipmentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ProcessPaymentCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.command.RefundPaymentCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.command.ReleaseStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderConfirmed;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentCompleted;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentFailed;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentRefundFailed;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentRefunded;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentCreated;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentFailed;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReleased;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReservationFailed;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReserved;
 import io.github.alitalhacoban.orderfulfillment.order.entity.Order;
 import io.github.alitalhacoban.orderfulfillment.order.entity.OrderStatus;
@@ -166,6 +174,145 @@ class OrderSagaOrchestratorTest {
                 envelope(ShipmentCreated.EVENT_TYPE, new ShipmentCreated(UUID.randomUUID(), null))))
                 .isInstanceOf(InvalidMessageException.class);
         verifyNoInteractions(orderRepository, orderStateMachine, outboxWriter);
+    }
+
+    @Test
+    void onStockReservationFailed_pendingOrder_cancelsWithReason() {
+        Order order = stored(orderIn(OrderStatus.PENDING));
+
+        orchestrator.onStockReservationFailed(envelope(StockReservationFailed.EVENT_TYPE,
+                new StockReservationFailed(order.getId(), StockReservationFailed.Reason.INSUFFICIENT_STOCK)));
+
+        verify(orderStateMachine).transition(order, OrderStatus.CANCELLED, "INSUFFICIENT_STOCK");
+        verifyNoInteractions(outboxWriter);
+    }
+
+    @Test
+    void onPaymentFailed_stockReservedOrder_movesToCancellingAndWritesReleaseStockCommand() {
+        Order order = stored(orderIn(OrderStatus.STOCK_RESERVED));
+
+        orchestrator.onPaymentFailed(envelope(PaymentFailed.EVENT_TYPE,
+                new PaymentFailed(order.getId(), PaymentFailed.Reason.DECLINED)));
+
+        verify(orderStateMachine).transition(order, OrderStatus.CANCELLING, "DECLINED");
+        MessageEnvelope<?> envelope = capturedEnvelope(Topics.INVENTORY_RELEASE_STOCK_COMMAND, order.getId());
+        assertThat(envelope.metadata().correlationId()).isEqualTo(correlationId);
+        assertThat(envelope.metadata().eventType()).isEqualTo(ReleaseStockCommand.EVENT_TYPE);
+        assertThat(envelope.payload()).isEqualTo(new ReleaseStockCommand(order.getId()));
+    }
+
+    @Test
+    void onShipmentFailed_paidOrder_movesToCancellingAndWritesRefundPaymentCommand() {
+        Order order = stored(orderIn(OrderStatus.PAID));
+
+        orchestrator.onShipmentFailed(envelope(ShipmentFailed.EVENT_TYPE,
+                new ShipmentFailed(order.getId(), ShipmentFailed.Reason.CAPACITY_EXCEEDED)));
+
+        verify(orderStateMachine).transition(order, OrderStatus.CANCELLING, "CAPACITY_EXCEEDED");
+        MessageEnvelope<?> envelope = capturedEnvelope(Topics.PAYMENT_REFUND_PAYMENT_COMMAND, order.getId());
+        assertThat(envelope.metadata().correlationId()).isEqualTo(correlationId);
+        assertThat(envelope.metadata().eventType()).isEqualTo(RefundPaymentCommand.EVENT_TYPE);
+        assertThat(envelope.payload()).isEqualTo(new RefundPaymentCommand(order.getId()));
+    }
+
+    @Test
+    void onPaymentRefunded_cancellingOrder_writesReleaseStockCommandWithoutTransition() {
+        Order order = stored(orderIn(OrderStatus.CANCELLING));
+
+        orchestrator.onPaymentRefunded(envelope(PaymentRefunded.EVENT_TYPE, new PaymentRefunded(order.getId())));
+
+        verifyNoInteractions(orderStateMachine);
+        MessageEnvelope<?> envelope = capturedEnvelope(Topics.INVENTORY_RELEASE_STOCK_COMMAND, order.getId());
+        assertThat(envelope.metadata().eventType()).isEqualTo(ReleaseStockCommand.EVENT_TYPE);
+        assertThat(envelope.payload()).isEqualTo(new ReleaseStockCommand(order.getId()));
+    }
+
+    @Test
+    void onPaymentRefundFailed_cancellingOrder_marksCancellationFailedWithoutReleaseStock() {
+        Order order = stored(orderIn(OrderStatus.CANCELLING));
+
+        orchestrator.onPaymentRefundFailed(envelope(PaymentRefundFailed.EVENT_TYPE,
+                new PaymentRefundFailed(order.getId(), PaymentRefundFailed.Reason.DECLINED)));
+
+        verify(orderStateMachine).transition(order, OrderStatus.CANCELLATION_FAILED, "DECLINED");
+        verifyNoInteractions(outboxWriter);
+    }
+
+    @Test
+    void onStockReleased_cancellingOrder_cancels() {
+        Order order = stored(orderIn(OrderStatus.CANCELLING));
+
+        orchestrator.onStockReleased(envelope(StockReleased.EVENT_TYPE, new StockReleased(order.getId())));
+
+        verify(orderStateMachine).transition(order, OrderStatus.CANCELLED, null);
+        verifyNoInteractions(outboxWriter);
+    }
+
+    @Test
+    void onPaymentFailed_cancellingOrder_skipsWithoutCommand() {
+        Order order = stored(orderIn(OrderStatus.CANCELLING));
+
+        orchestrator.onPaymentFailed(envelope(PaymentFailed.EVENT_TYPE,
+                new PaymentFailed(order.getId(), PaymentFailed.Reason.DECLINED)));
+
+        verifyNoInteractions(orderStateMachine, outboxWriter);
+    }
+
+    @Test
+    void onPaymentRefunded_cancelledOrder_skipsWithoutCommand() {
+        Order order = stored(orderIn(OrderStatus.CANCELLED));
+
+        orchestrator.onPaymentRefunded(envelope(PaymentRefunded.EVENT_TYPE, new PaymentRefunded(order.getId())));
+
+        verifyNoInteractions(orderStateMachine, outboxWriter);
+    }
+
+    @Test
+    void onStockReleased_cancelledOrder_skipsWithoutTransition() {
+        Order order = stored(orderIn(OrderStatus.CANCELLED));
+
+        orchestrator.onStockReleased(envelope(StockReleased.EVENT_TYPE, new StockReleased(order.getId())));
+
+        verifyNoInteractions(orderStateMachine, outboxWriter);
+    }
+
+    @Test
+    void onStockReservationFailed_confirmedOrder_skipsWithoutTransition() {
+        Order order = stored(orderIn(OrderStatus.CONFIRMED));
+
+        orchestrator.onStockReservationFailed(envelope(StockReservationFailed.EVENT_TYPE,
+                new StockReservationFailed(order.getId(), StockReservationFailed.Reason.PRODUCT_NOT_FOUND)));
+
+        verifyNoInteractions(orderStateMachine, outboxWriter);
+    }
+
+    @Test
+    void onShipmentFailed_nullReason_throwsInvalidMessageException() {
+        assertThatThrownBy(() -> orchestrator.onShipmentFailed(
+                envelope(ShipmentFailed.EVENT_TYPE, new ShipmentFailed(UUID.randomUUID(), null))))
+                .isInstanceOf(InvalidMessageException.class)
+                .hasMessageContaining("reason");
+        verifyNoInteractions(orderRepository, orderStateMachine, outboxWriter);
+    }
+
+    @Test
+    void onStockReleased_nullOrderId_throwsInvalidMessageException() {
+        assertThatThrownBy(() -> orchestrator.onStockReleased(
+                envelope(StockReleased.EVENT_TYPE, new StockReleased(null))))
+                .isInstanceOf(InvalidMessageException.class);
+        verifyNoInteractions(orderRepository, orderStateMachine, outboxWriter);
+    }
+
+    @Test
+    void onPaymentRefundFailed_unknownOrder_throwsInvalidMessageException() {
+        UUID orderId = UUID.randomUUID();
+        when(orderRepository.findWithItemsById(orderId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> orchestrator.onPaymentRefundFailed(envelope(PaymentRefundFailed.EVENT_TYPE,
+                new PaymentRefundFailed(orderId, PaymentRefundFailed.Reason.DECLINED))))
+                .isInstanceOf(InvalidMessageException.class)
+                .hasMessageContaining(orderId.toString());
+        verifyNoInteractions(orderStateMachine, outboxWriter);
     }
 
     private Order orderIn(OrderStatus status) {

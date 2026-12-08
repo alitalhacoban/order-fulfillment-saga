@@ -37,6 +37,22 @@ public class KafkaTopicConfig {
     }
 
     @Bean
+    NewTopic releaseStockCommandTopic() {
+        return TopicBuilder.name(Topics.INVENTORY_RELEASE_STOCK_COMMAND)
+                .partitions(PARTITIONS)
+                .replicas(REPLICAS)
+                .build();
+    }
+
+    @Bean
+    NewTopic refundPaymentCommandTopic() {
+        return TopicBuilder.name(Topics.PAYMENT_REFUND_PAYMENT_COMMAND)
+                .partitions(PARTITIONS)
+                .replicas(REPLICAS)
+                .build();
+    }
+
+    @Bean
     NewTopic orderConfirmedEventTopic() {
         return TopicBuilder.name(Topics.ORDER_ORDER_CONFIRMED_EVENT)
                 .partitions(PARTITIONS)
