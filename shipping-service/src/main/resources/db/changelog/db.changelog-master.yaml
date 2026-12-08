@@ -11,3 +11,9 @@ databaseChangeLog:
   - include:
       file: changes/0004-add-cancelled-at-to-shipment.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/0005-add-next-attempt-at-to-outbox-message.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/0006-add-processed-at-index-to-inbox-message.yaml
+      relativeToChangelogFile: true

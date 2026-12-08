@@ -20,3 +20,9 @@ databaseChangeLog:
   - include:
       file: changes/0007-add-version-to-stock-reservation-and-outbox-message.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/0008-add-next-attempt-at-to-outbox-message.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/0009-add-processed-at-index-to-inbox-message.yaml
+      relativeToChangelogFile: true

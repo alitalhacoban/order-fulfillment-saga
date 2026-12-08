@@ -8,5 +8,7 @@ import java.time.Duration;
 public record OutboxPublisherProperties(
         int batchSize,
         int maxAttempts,
-        Duration sendTimeout) {
+        Duration sendTimeout,
+        Duration retryInitialDelay,
+        Duration retryMaxDelay) {
 }

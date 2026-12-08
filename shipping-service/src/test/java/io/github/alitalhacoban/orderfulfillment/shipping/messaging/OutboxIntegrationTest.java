@@ -96,7 +96,7 @@ class OutboxIntegrationTest {
 
         assertThat(columns).containsExactlyInAnyOrder(
                 "id", "aggregate_type", "aggregate_id", "correlation_id", "topic", "event_type", "payload",
-                "status", "attempt_count", "last_error", "version", "created_at", "published_at");
+                "status", "attempt_count", "last_error", "version", "created_at", "published_at", "next_attempt_at");
     }
 
     @Test
@@ -111,6 +111,7 @@ class OutboxIntegrationTest {
         message.setPayload("{}");
         message.setStatus(OutboxStatus.PENDING);
         message.setCreatedAt(Instant.now());
+        message.setNextAttemptAt(Instant.now());
 
         OutboxMessage saved = outboxMessageRepository.saveAndFlush(message);
 
@@ -167,7 +168,7 @@ class OutboxIntegrationTest {
 
         CompletableFuture<List<UUID>> lockingTransaction = CompletableFuture.supplyAsync(() ->
                 transactionTemplate.execute(status -> {
-                    List<UUID> ids = ids(outboxMessageRepository.findPendingForUpdate(1));
+                    List<UUID> ids = ids(outboxMessageRepository.findPendingForUpdate(Instant.now(clock), 1));
                     locked.countDown();
                     await(released);
                     return ids;
@@ -175,12 +176,28 @@ class OutboxIntegrationTest {
         assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
 
         List<UUID> visibleToSecondTransaction = transactionTemplate.execute(
-                status -> ids(outboxMessageRepository.findPendingForUpdate(10)));
+                status -> ids(outboxMessageRepository.findPendingForUpdate(Instant.now(clock), 10)));
         released.countDown();
         List<UUID> lockedByFirstTransaction = lockingTransaction.get(10, TimeUnit.SECONDS);
 
         assertThat(lockedByFirstTransaction).containsExactly(first.metadata().messageId());
         assertThat(visibleToSecondTransaction).containsExactly(second.metadata().messageId());
+    }
+
+    @Test
+    void findPendingForUpdate_nextAttemptInFuture_skipsMessage() {
+        MessageEnvelope<SamplePayload> due = envelope(UUID.randomUUID());
+        MessageEnvelope<SamplePayload> delayed = envelope(UUID.randomUUID());
+        transactionTemplate.executeWithoutResult(status -> {
+            outboxWriter.save("test.topic", "Order", UUID.randomUUID(), due);
+            outboxWriter.save("test.topic", "Order", UUID.randomUUID(), delayed)
+                    .setNextAttemptAt(Instant.now(clock).plusSeconds(60));
+        });
+
+        List<UUID> pending = transactionTemplate.execute(
+                status -> ids(outboxMessageRepository.findPendingForUpdate(Instant.now(clock), 10)));
+
+        assertThat(pending).containsExactly(due.metadata().messageId());
     }
 
     private MessageEnvelope<SamplePayload> envelope(UUID correlationId) {

@@ -1,0 +1,11 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0006-add-processed-at-index-to-inbox-message
+      author: order-fulfillment-saga
+      changes:
+        - createIndex:
+            tableName: inbox_message
+            indexName: idx_inbox_message_processed_at
+            columns:
+              - column:
+                  name: processed_at

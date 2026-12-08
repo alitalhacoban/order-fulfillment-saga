@@ -33,8 +33,10 @@ import static org.mockito.Mockito.when;
 class OutboxPublisherTest {
 
     private static final Instant NOW = Instant.parse("2026-12-07T12:00:00Z");
-    private static final int MAX_ATTEMPTS = 5;
+    private static final int MAX_ATTEMPTS = 15;
     private static final int BATCH_SIZE = 100;
+    private static final Duration RETRY_INITIAL_DELAY = Duration.ofSeconds(1);
+    private static final Duration RETRY_MAX_DELAY = Duration.ofSeconds(60);
 
     @Mock
     private OutboxMessageRepository outboxMessageRepository;
@@ -47,7 +49,7 @@ class OutboxPublisherTest {
     @BeforeEach
     void setUp() {
         OutboxPublisherProperties properties = new OutboxPublisherProperties(
-                BATCH_SIZE, MAX_ATTEMPTS, Duration.ofSeconds(1));
+                BATCH_SIZE, MAX_ATTEMPTS, Duration.ofSeconds(1), RETRY_INITIAL_DELAY, RETRY_MAX_DELAY);
         publisher = new OutboxPublisher(
                 outboxMessageRepository,
                 new OutboxRecordMapper(),
@@ -58,7 +60,7 @@ class OutboxPublisherTest {
 
     @Test
     void publishPendingMessages_noPendingMessages_sendsNothing() {
-        when(outboxMessageRepository.findPendingForUpdate(BATCH_SIZE)).thenReturn(List.of());
+        when(outboxMessageRepository.findPendingForUpdate(NOW, BATCH_SIZE)).thenReturn(List.of());
 
         publisher.publishPendingMessages();
 
@@ -68,7 +70,7 @@ class OutboxPublisherTest {
     @Test
     void publishPendingMessages_sendSucceeds_marksPublished() {
         OutboxMessage message = pendingMessage(0);
-        when(outboxMessageRepository.findPendingForUpdate(BATCH_SIZE)).thenReturn(List.of(message));
+        when(outboxMessageRepository.findPendingForUpdate(NOW, BATCH_SIZE)).thenReturn(List.of(message));
         when(kafkaTemplate.send(any(ProducerRecord.class)))
                 .thenReturn(CompletableFuture.completedFuture(mock(SendResult.class)));
 
@@ -82,7 +84,7 @@ class OutboxPublisherTest {
     @Test
     void publishPendingMessages_sendFails_incrementsAttemptAndKeepsPending() {
         OutboxMessage message = pendingMessage(0);
-        when(outboxMessageRepository.findPendingForUpdate(BATCH_SIZE)).thenReturn(List.of(message));
+        when(outboxMessageRepository.findPendingForUpdate(NOW, BATCH_SIZE)).thenReturn(List.of(message));
         when(kafkaTemplate.send(any(ProducerRecord.class)))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker down")));
 
@@ -95,9 +97,35 @@ class OutboxPublisherTest {
     }
 
     @Test
+    void publishPendingMessages_sendFails_schedulesNextAttemptWithBackoff() {
+        OutboxMessage message = pendingMessage(2);
+        when(outboxMessageRepository.findPendingForUpdate(NOW, BATCH_SIZE)).thenReturn(List.of(message));
+        when(kafkaTemplate.send(any(ProducerRecord.class)))
+                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker down")));
+
+        publisher.publishPendingMessages();
+
+        assertThat(message.getAttemptCount()).isEqualTo(3);
+        assertThat(message.getNextAttemptAt()).isEqualTo(NOW.plusSeconds(4));
+    }
+
+    @Test
+    void publishPendingMessages_backoffExceedsMax_capsAtMaxDelay() {
+        OutboxMessage message = pendingMessage(10);
+        when(outboxMessageRepository.findPendingForUpdate(NOW, BATCH_SIZE)).thenReturn(List.of(message));
+        when(kafkaTemplate.send(any(ProducerRecord.class)))
+                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker down")));
+
+        publisher.publishPendingMessages();
+
+        assertThat(message.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(message.getNextAttemptAt()).isEqualTo(NOW.plus(RETRY_MAX_DELAY));
+    }
+
+    @Test
     void publishPendingMessages_sendThrowsSynchronously_incrementsAttemptAndKeepsPending() {
         OutboxMessage message = pendingMessage(0);
-        when(outboxMessageRepository.findPendingForUpdate(BATCH_SIZE)).thenReturn(List.of(message));
+        when(outboxMessageRepository.findPendingForUpdate(NOW, BATCH_SIZE)).thenReturn(List.of(message));
         when(kafkaTemplate.send(any(ProducerRecord.class))).thenThrow(new IllegalStateException("metadata timeout"));
 
         publisher.publishPendingMessages();
@@ -110,7 +138,7 @@ class OutboxPublisherTest {
     @Test
     void publishPendingMessages_maxAttemptsReached_marksFailed() {
         OutboxMessage message = pendingMessage(MAX_ATTEMPTS - 1);
-        when(outboxMessageRepository.findPendingForUpdate(BATCH_SIZE)).thenReturn(List.of(message));
+        when(outboxMessageRepository.findPendingForUpdate(NOW, BATCH_SIZE)).thenReturn(List.of(message));
         when(kafkaTemplate.send(any(ProducerRecord.class)))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker down")));
 
@@ -124,7 +152,7 @@ class OutboxPublisherTest {
     void publishPendingMessages_oneOfTwoFails_publishesOtherMessage() {
         OutboxMessage failing = pendingMessage(0);
         OutboxMessage succeeding = pendingMessage(0);
-        when(outboxMessageRepository.findPendingForUpdate(BATCH_SIZE)).thenReturn(List.of(failing, succeeding));
+        when(outboxMessageRepository.findPendingForUpdate(NOW, BATCH_SIZE)).thenReturn(List.of(failing, succeeding));
         when(kafkaTemplate.send(any(ProducerRecord.class)))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker down")))
                 .thenReturn(CompletableFuture.completedFuture(mock(SendResult.class)));
@@ -148,6 +176,7 @@ class OutboxPublisherTest {
         message.setStatus(OutboxStatus.PENDING);
         message.setAttemptCount(attemptCount);
         message.setCreatedAt(NOW.minusSeconds(5));
+        message.setNextAttemptAt(NOW.minusSeconds(5));
         return message;
     }
 }

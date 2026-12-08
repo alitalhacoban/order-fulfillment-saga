@@ -23,4 +23,15 @@ public interface InboxMessageRepository extends JpaRepository<InboxMessage, UUID
             @Param("eventType") String eventType,
             @Param("topic") String topic,
             @Param("processedAt") Instant processedAt);
+
+    @Modifying
+    @NativeQuery("""
+            DELETE FROM inbox_message
+            WHERE message_id IN (
+                SELECT message_id FROM inbox_message
+                WHERE processed_at < :threshold
+                LIMIT :limit
+            )
+            """)
+    int deleteProcessedBefore(@Param("threshold") Instant threshold, @Param("limit") int limit);
 }

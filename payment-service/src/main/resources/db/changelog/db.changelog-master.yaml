@@ -8,3 +8,9 @@ databaseChangeLog:
   - include:
       file: changes/0003-create-payment-table.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/0004-add-next-attempt-at-to-outbox-message.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/0005-add-processed-at-index-to-inbox-message.yaml
+      relativeToChangelogFile: true

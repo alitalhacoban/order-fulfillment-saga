@@ -65,14 +65,18 @@ public class OutboxMessage {
     @Column(name = "published_at")
     private Instant publishedAt;
 
+    @Column(name = "next_attempt_at", nullable = false)
+    private Instant nextAttemptAt;
+
     public void markPublished(Instant publishedAt) {
         this.status = OutboxStatus.PUBLISHED;
         this.publishedAt = publishedAt;
     }
 
-    public void registerFailedAttempt(String error, int maxAttempts) {
+    public void registerFailedAttempt(String error, int maxAttempts, Instant nextAttemptAt) {
         this.attemptCount++;
         this.lastError = error;
+        this.nextAttemptAt = nextAttemptAt;
         if (this.attemptCount >= maxAttempts) {
             this.status = OutboxStatus.FAILED;
         }

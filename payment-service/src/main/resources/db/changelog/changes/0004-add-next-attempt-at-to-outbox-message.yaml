@@ -1,0 +1,17 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0004-add-next-attempt-at-to-outbox-message
+      author: order-fulfillment-saga
+      changes:
+        - addColumn:
+            tableName: outbox_message
+            columns:
+              - column:
+                  name: next_attempt_at
+                  type: timestamptz
+                  defaultValueComputed: now()
+                  constraints:
+                    nullable: false
+        - dropDefaultValue:
+            tableName: outbox_message
+            columnName: next_attempt_at

@@ -34,6 +34,7 @@ public class OutboxWriter {
         message.setStatus(OutboxStatus.PENDING);
         message.setAttemptCount(0);
         message.setCreatedAt(metadata.occurredAt());
+        message.setNextAttemptAt(metadata.occurredAt());
         return outboxMessageRepository.save(message);
     }
 }

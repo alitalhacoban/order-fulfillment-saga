@@ -9,7 +9,8 @@ import java.time.Clock;
 
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
-@EnableConfigurationProperties({OutboxPublisherProperties.class, SagaTimeoutProperties.class})
+@EnableConfigurationProperties({
+        OutboxPublisherProperties.class, MessageCleanupProperties.class, SagaTimeoutProperties.class})
 public class MessagingConfig {
 
     @Bean

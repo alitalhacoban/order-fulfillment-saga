@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -26,6 +27,8 @@ import java.util.concurrent.TimeoutException;
 @ConditionalOnProperty(prefix = "outbox.publisher", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class OutboxPublisher {
 
+    private static final int MAX_BACKOFF_SHIFT = 30;
+
     private final OutboxMessageRepository outboxMessageRepository;
     private final OutboxRecordMapper outboxRecordMapper;
     private final KafkaTemplate<String, String> kafkaTemplate;
@@ -35,7 +38,8 @@ public class OutboxPublisher {
     @Transactional
     @Scheduled(fixedDelayString = "${outbox.publisher.poll-interval}")
     public void publishPendingMessages() {
-        List<OutboxMessage> messages = outboxMessageRepository.findPendingForUpdate(properties.batchSize());
+        List<OutboxMessage> messages = outboxMessageRepository.findPendingForUpdate(
+                Instant.now(clock), properties.batchSize());
         if (messages.isEmpty()) {
             return;
         }
@@ -70,8 +74,15 @@ public class OutboxPublisher {
     }
 
     private void registerFailure(OutboxMessage message, Throwable error) {
-        message.registerFailedAttempt(error.toString(), properties.maxAttempts());
-        log.warn("Failed to publish outbox message id={} eventType={} attempt={} status={}",
-                message.getId(), message.getEventType(), message.getAttemptCount(), message.getStatus(), error);
+        Instant nextAttemptAt = Instant.now(clock).plus(retryDelay(message.getAttemptCount() + 1));
+        message.registerFailedAttempt(error.toString(), properties.maxAttempts(), nextAttemptAt);
+        log.warn("Failed to publish outbox message id={} eventType={} attempt={} status={} nextAttemptAt={}",
+                message.getId(), message.getEventType(), message.getAttemptCount(), message.getStatus(),
+                message.getNextAttemptAt(), error);
+    }
+
+    private Duration retryDelay(int attempt) {
+        Duration delay = properties.retryInitialDelay().multipliedBy(1L << Math.min(attempt - 1, MAX_BACKOFF_SHIFT));
+        return delay.compareTo(properties.retryMaxDelay()) > 0 ? properties.retryMaxDelay() : delay;
     }
 }
