@@ -1,0 +1,31 @@
+package io.github.alitalhacoban.orderfulfillment.common.events.reply;
+
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class PaymentRefundedTest {
+
+    private final JsonMapper jsonMapper = JsonMapper.builder().build();
+
+    @Test
+    void serialize_reply_writesContractFieldNames() {
+        PaymentRefunded reply = new PaymentRefunded(UUID.fromString("11111111-1111-1111-1111-111111111111"));
+
+        String json = jsonMapper.writeValueAsString(reply);
+
+        assertThat(json).isEqualTo("{\"orderId\":\"11111111-1111-1111-1111-111111111111\"}");
+    }
+
+    @Test
+    void deserialize_json_roundTripsToEqualReply() {
+        PaymentRefunded reply = new PaymentRefunded(UUID.randomUUID());
+
+        PaymentRefunded read = jsonMapper.readValue(jsonMapper.writeValueAsString(reply), PaymentRefunded.class);
+
+        assertThat(read).isEqualTo(reply);
+    }
+}

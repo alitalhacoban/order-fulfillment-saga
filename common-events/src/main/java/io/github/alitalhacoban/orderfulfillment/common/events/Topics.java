@@ -14,6 +14,7 @@ public final class Topics {
     public static final String PAYMENT_PAYMENT_COMPLETED_REPLY = "payment.payment-completed.reply.v1";
     public static final String PAYMENT_PAYMENT_FAILED_REPLY = "payment.payment-failed.reply.v1";
     public static final String PAYMENT_PAYMENT_REFUNDED_REPLY = "payment.payment-refunded.reply.v1";
+    public static final String PAYMENT_PAYMENT_REFUND_FAILED_REPLY = "payment.payment-refund-failed.reply.v1";
     public static final String SHIPPING_SHIPMENT_CREATED_REPLY = "shipping.shipment-created.reply.v1";
     public static final String SHIPPING_SHIPMENT_FAILED_REPLY = "shipping.shipment-failed.reply.v1";
 

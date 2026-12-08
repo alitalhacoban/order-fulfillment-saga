@@ -14,6 +14,7 @@ public class MockPaymentProvider {
 
     static final int DECLINED_CENTS = 1;
     static final int DELAYED_CENTS = 2;
+    static final int REFUND_DECLINED_CENTS = 3;
 
     private static final BigDecimal CENTS_PER_UNIT = BigDecimal.valueOf(100);
 
@@ -24,7 +25,7 @@ public class MockPaymentProvider {
     }
 
     public Outcome charge(UUID orderId, BigDecimal amount) {
-        int cents = amount.movePointRight(2).remainder(CENTS_PER_UNIT).intValue();
+        int cents = cents(amount);
         if (cents == DECLINED_CENTS) {
             log.info("Mock payment declined for order id={} amount={}", orderId, amount);
             return Outcome.DECLINED;
@@ -35,6 +36,19 @@ public class MockPaymentProvider {
         }
         log.info("Mock payment approved for order id={} amount={}", orderId, amount);
         return Outcome.APPROVED;
+    }
+
+    public Outcome refund(UUID orderId, BigDecimal amount) {
+        if (cents(amount) == REFUND_DECLINED_CENTS) {
+            log.info("Mock refund declined for order id={} amount={}", orderId, amount);
+            return Outcome.DECLINED;
+        }
+        log.info("Mock refund approved for order id={} amount={}", orderId, amount);
+        return Outcome.APPROVED;
+    }
+
+    private int cents(BigDecimal amount) {
+        return amount.movePointRight(2).remainder(CENTS_PER_UNIT).intValue();
     }
 
     private void sleep() {

@@ -44,4 +44,23 @@ class MockPaymentProviderTest {
         assertThat(outcome).isEqualTo(MockPaymentProvider.Outcome.APPROVED);
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(DELAY);
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"10.03", "110.03", "0.03"})
+    void refund_amountWithCents03_returnsDeclined(String amount) {
+        MockPaymentProvider.Outcome outcome = provider.refund(UUID.randomUUID(), new BigDecimal(amount));
+
+        assertThat(outcome).isEqualTo(MockPaymentProvider.Outcome.DECLINED);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"10.00", "10.02", "10.3", "199.90"})
+    void refund_otherAmount_returnsApprovedWithoutDelay(String amount) {
+        long start = System.nanoTime();
+
+        MockPaymentProvider.Outcome outcome = provider.refund(UUID.randomUUID(), new BigDecimal(amount));
+
+        assertThat(outcome).isEqualTo(MockPaymentProvider.Outcome.APPROVED);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(DELAY);
+    }
 }
