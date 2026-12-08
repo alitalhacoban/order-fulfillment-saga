@@ -13,6 +13,7 @@ import io.github.alitalhacoban.orderfulfillment.order.exception.OrderNotFoundExc
 import io.github.alitalhacoban.orderfulfillment.order.mapper.OrderMapper;
 import io.github.alitalhacoban.orderfulfillment.order.messaging.OutboxWriter;
 import io.github.alitalhacoban.orderfulfillment.order.repository.OrderRepository;
+import io.github.alitalhacoban.orderfulfillment.order.saga.OrderStateMachine;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -34,13 +35,15 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final OutboxWriter outboxWriter;
     private final OrderMapper orderMapper;
+    private final OrderStateMachine orderStateMachine;
     private final Clock clock;
 
     @Transactional
     public OrderResponse createOrder(CreateOrderRequest request) {
         rejectDuplicateProducts(request);
         Order order = orderRepository.save(orderMapper.toEntity(request, Instant.now(clock)));
-        ReserveStockCommand command = orderMapper.toReserveStockCommand(order);
+        orderStateMachine.start(order);
+        ReserveStockCommand command =orderMapper.toReserveStockCommand(order);
         MessageMetadata metadata = MessageMetadata.create(order.getId(), ReserveStockCommand.EVENT_TYPE, clock);
         outboxWriter.save(
                 Topics.INVENTORY_RESERVE_STOCK_COMMAND,

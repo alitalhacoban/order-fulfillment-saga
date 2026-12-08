@@ -1,5 +1,6 @@
 package io.github.alitalhacoban.orderfulfillment.order.entity;
 
+import io.github.alitalhacoban.orderfulfillment.order.exception.InvalidStatusTransitionException;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -7,6 +8,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OrderTest {
 
@@ -52,5 +54,30 @@ class OrderTest {
         assertThat(item.getProductId()).isEqualTo(productId);
         assertThat(item.getQuantity()).isEqualTo(1);
         assertThat(item.lineTotal()).isEqualByComparingTo("9.99");
+    }
+
+    @Test
+    void transitionTo_allowedStatus_updatesStatusAndUpdatedAt() {
+        Order order = Order.create(UUID.randomUUID(), "EUR", NOW);
+        Instant later = NOW.plusSeconds(5);
+
+        order.transitionTo(OrderStatus.STOCK_RESERVED, later);
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.STOCK_RESERVED);
+        assertThat(order.getUpdatedAt()).isEqualTo(later);
+        assertThat(order.getCreatedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void transitionTo_forbiddenStatus_throwsInvalidStatusTransitionException() {
+        Order order = Order.create(UUID.randomUUID(), "EUR", NOW);
+
+        assertThatThrownBy(() -> order.transitionTo(OrderStatus.CONFIRMED, NOW.plusSeconds(5)))
+                .isInstanceOf(InvalidStatusTransitionException.class)
+                .hasMessageContaining(order.getId().toString())
+                .hasMessageContaining("PENDING")
+                .hasMessageContaining("CONFIRMED");
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING);
+        assertThat(order.getUpdatedAt()).isEqualTo(NOW);
     }
 }

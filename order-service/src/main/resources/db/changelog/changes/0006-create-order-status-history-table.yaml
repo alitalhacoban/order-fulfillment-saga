@@ -1,0 +1,50 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0006-create-order-status-history-table
+      author: order-fulfillment-saga
+      changes:
+        - createTable:
+            tableName: order_status_history
+            columns:
+              - column:
+                  name: id
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_order_status_history
+              - column:
+                  name: order_id
+                  type: uuid
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_order_status_history_orders
+                    references: orders(id)
+                    deleteCascade: true
+              - column:
+                  name: from_status
+                  type: varchar(30)
+              - column:
+                  name: to_status
+                  type: varchar(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: reason
+                  type: varchar(50)
+              - column:
+                  name: version
+                  type: bigint
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: occurred_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: order_status_history
+            indexName: idx_order_status_history_order_id
+            columns:
+              - column:
+                  name: order_id

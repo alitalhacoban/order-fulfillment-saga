@@ -95,6 +95,11 @@ class OrderApiIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT total_amount FROM orders WHERE id = ?", BigDecimal.class, orderId))
                 .isEqualByComparingTo("26.00");
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT to_status FROM order_status_history WHERE order_id = ? AND from_status IS NULL",
+                String.class, orderId))
+                .containsExactly("PENDING");
+        assertThat(countRows("order_status_history")).isEqualTo(1);
 
         List<OutboxMessage> outbox = outboxMessageRepository.findAll();
         assertThat(outbox).singleElement().satisfies(message -> {
@@ -143,6 +148,7 @@ class OrderApiIntegrationTest {
         assertThat(countRows("orders")).isZero();
         assertThat(countRows("order_item")).isZero();
         assertThat(countRows("outbox_message")).isZero();
+        assertThat(countRows("order_status_history")).isZero();
     }
 
     @Test

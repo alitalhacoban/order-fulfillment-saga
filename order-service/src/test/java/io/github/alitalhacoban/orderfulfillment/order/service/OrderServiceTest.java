@@ -13,6 +13,7 @@ import io.github.alitalhacoban.orderfulfillment.order.exception.OrderNotFoundExc
 import io.github.alitalhacoban.orderfulfillment.order.mapper.OrderMapper;
 import io.github.alitalhacoban.orderfulfillment.order.messaging.OutboxWriter;
 import io.github.alitalhacoban.orderfulfillment.order.repository.OrderRepository;
+import io.github.alitalhacoban.orderfulfillment.order.saga.OrderStateMachine;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,12 +48,15 @@ class OrderServiceTest {
     @Mock
     private OutboxWriter outboxWriter;
 
+    @Mock
+    private OrderStateMachine orderStateMachine;
+
     private OrderService orderService;
 
     @BeforeEach
     void setUp() {
         orderService = new OrderService(
-                orderRepository, outboxWriter, new OrderMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
+                orderRepository, outboxWriter, new OrderMapper(), orderStateMachine, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -77,6 +81,9 @@ class OrderServiceTest {
         assertThat(envelope.metadata().occurredAt()).isEqualTo(NOW);
         assertThat(envelope.payload().orderId()).isEqualTo(response.id());
         assertThat(envelope.payload().items()).containsExactly(new ReserveStockCommand.Item(productId, 2));
+        ArgumentCaptor<Order> orderCaptor = ArgumentCaptor.forClass(Order.class);
+        verify(orderStateMachine).start(orderCaptor.capture());
+        assertThat(orderCaptor.getValue().getId()).isEqualTo(response.id());
     }
 
     @Test
@@ -89,7 +96,7 @@ class OrderServiceTest {
         assertThatThrownBy(() -> orderService.createOrder(request))
                 .isInstanceOf(InvalidOrderException.class)
                 .hasMessageContaining(productId.toString());
-        verifyNoInteractions(orderRepository, outboxWriter);
+        verifyNoInteractions(orderRepository, outboxWriter, orderStateMachine);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package io.github.alitalhacoban.orderfulfillment.order.entity;
 
+import io.github.alitalhacoban.orderfulfillment.order.exception.InvalidStatusTransitionException;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -74,5 +75,13 @@ public class Order {
                 .map(OrderItem::lineTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         return item;
+    }
+
+    public void transitionTo(OrderStatus target, Instant now) {
+        if (!status.canTransitionTo(target)) {
+            throw new InvalidStatusTransitionException(id, status, target);
+        }
+        status = target;
+        updatedAt = now;
     }
 }
