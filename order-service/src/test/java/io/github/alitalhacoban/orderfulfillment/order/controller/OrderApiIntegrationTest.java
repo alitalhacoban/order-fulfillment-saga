@@ -6,6 +6,8 @@ import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveSto
 import io.github.alitalhacoban.orderfulfillment.order.TestcontainersConfiguration;
 import io.github.alitalhacoban.orderfulfillment.order.entity.OutboxMessage;
 import io.github.alitalhacoban.orderfulfillment.order.entity.OutboxStatus;
+import io.github.alitalhacoban.orderfulfillment.order.grpc.InventoryClient;
+import io.github.alitalhacoban.orderfulfillment.order.grpc.InventoryProduct;
 import io.github.alitalhacoban.orderfulfillment.order.messaging.OutboxWriter;
 import io.github.alitalhacoban.orderfulfillment.order.repository.OrderRepository;
 import io.github.alitalhacoban.orderfulfillment.order.repository.OutboxMessageRepository;
@@ -19,6 +21,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaAdmin;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -34,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -45,13 +49,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OrderApiIntegrationTest {
 
     private static final UUID PRODUCT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final UUID SECOND_PRODUCT_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
     private static final String CREATE_REQUEST = """
             {
               "customerId": "11111111-1111-1111-1111-111111111111",
-              "currency": "EUR",
               "items": [
-                {"productId": "22222222-2222-2222-2222-222222222222", "quantity": 2, "unitPrice": 10.50},
-                {"productId": "33333333-3333-3333-3333-333333333333", "quantity": 1, "unitPrice": 5.00}
+                {"productId": "22222222-2222-2222-2222-222222222222", "quantity": 2},
+                {"productId": "33333333-3333-3333-3333-333333333333", "quantity": 1}
               ]
             }
             """;
@@ -77,10 +81,14 @@ class OrderApiIntegrationTest {
     @MockitoSpyBean
     private OutboxWriter outboxWriter;
 
+    @MockitoBean
+    private InventoryClient inventoryClient;
+
     @BeforeEach
     void setUp() {
         outboxMessageRepository.deleteAll();
         orderRepository.deleteAll();
+        stubInventory(100);
     }
 
     @Test
@@ -152,10 +160,28 @@ class OrderApiIntegrationTest {
     }
 
     @Test
+    void createOrder_insufficientStock_returnsUnprocessableAndPersistsNothing() throws Exception {
+        stubInventory(1);
+
+        mockMvc.perform(post("/orders").contentType(MediaType.APPLICATION_JSON).content(CREATE_REQUEST))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("Order rejected"));
+
+        assertThat(countRows("orders")).isZero();
+        assertThat(countRows("outbox_message")).isZero();
+    }
+
+    @Test
     void startup_kafkaAdmin_createsReserveStockCommandTopic() {
         Map<String, TopicDescription> topics = kafkaAdmin.describeTopics(Topics.INVENTORY_RESERVE_STOCK_COMMAND);
 
         assertThat(topics.get(Topics.INVENTORY_RESERVE_STOCK_COMMAND).partitions()).hasSize(3);
+    }
+
+    private void stubInventory(int availableQuantity) {
+        when(inventoryClient.getProducts(any())).thenReturn(Map.of(
+                PRODUCT_ID, new InventoryProduct(PRODUCT_ID, new BigDecimal("10.50"), "EUR", availableQuantity),
+                SECOND_PRODUCT_ID, new InventoryProduct(SECOND_PRODUCT_ID, new BigDecimal("5.00"), "EUR", availableQuantity)));
     }
 
     private int countRows(String table) {

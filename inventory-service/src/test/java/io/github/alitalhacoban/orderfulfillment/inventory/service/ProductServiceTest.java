@@ -53,6 +53,17 @@ class ProductServiceTest {
                         tuple(mouse.getId(), "SKU-MOUSE", 50));
     }
 
+    @Test
+    void findProducts_ids_returnsProductsFromRepository() {
+        Product keyboard = product("SKU-KEYBOARD", 100);
+        List<UUID> ids = List.of(keyboard.getId(), UUID.randomUUID());
+        when(productRepository.findAllById(ids)).thenReturn(List.of(keyboard));
+
+        List<Product> result = productService.findProducts(ids);
+
+        assertThat(result).containsExactly(keyboard);
+    }
+
     private Product product(String sku, int availableQuantity) {
         Product product = new Product();
         product.setId(UUID.randomUUID());

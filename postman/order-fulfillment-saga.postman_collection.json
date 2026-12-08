@@ -25,6 +25,10 @@
                   "pm.test('order is PENDING', function () {",
                   "    pm.expect(pm.response.json().status).to.eql('PENDING');",
                   "});",
+                  "pm.test('total uses inventory prices (2 x 10.50 + 1 x 5.00)', function () {",
+                  "    pm.expect(pm.response.json().totalAmount).to.eql(26.00);",
+                  "    pm.expect(pm.response.json().currency).to.eql('EUR');",
+                  "});",
                   "pm.environment.set('orderId', pm.response.json().id);"
                 ]
               }
@@ -40,7 +44,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"currency\": \"EUR\",\n  \"items\": [\n    {\n      \"productId\": \"22222222-2222-2222-2222-222222222222\",\n      \"quantity\": 2,\n      \"unitPrice\": 10.50\n    },\n    {\n      \"productId\": \"33333333-3333-3333-3333-333333333333\",\n      \"quantity\": 1,\n      \"unitPrice\": 5.00\n    }\n  ]\n}",
+              "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"items\": [\n    {\n      \"productId\": \"22222222-2222-2222-2222-222222222222\",\n      \"quantity\": 2\n    },\n    {\n      \"productId\": \"33333333-3333-3333-3333-333333333333\",\n      \"quantity\": 1\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -56,7 +60,52 @@
                 "orders"
               ]
             },
-            "description": "Creates a PENDING order and writes a ReserveStockCommand to the outbox in the same transaction. Stores the new order id in the orderId environment variable."
+            "description": "Looks up unit prices, currency and stock from inventory over gRPC, creates a PENDING order and writes a ReserveStockCommand to the outbox in the same transaction. Returns 422 for unknown products or insufficient stock and 503 when inventory is unreachable. Stores the new order id in the orderId environment variable."
+          }
+        },
+        {
+          "name": "Create Order - insufficient stock",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 422 Order rejected', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "    pm.expect(pm.response.json().title).to.eql('Order rejected');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"items\": [\n    {\n      \"productId\": \"66666666-6666-6666-6666-666666666666\",\n      \"quantity\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{orderServiceUrl}}/orders",
+              "host": [
+                "{{orderServiceUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "description": "SKU-WEBCAM has no stock, so the gRPC stock check rejects the order with 422 application/problem+json before anything is persisted."
           }
         },
         {
@@ -85,7 +134,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"currency\": \"eur\",\n  \"items\": []\n}",
+              "raw": "{\n  \"items\": []\n}",
               "options": {
                 "raw": {
                   "language": "json"

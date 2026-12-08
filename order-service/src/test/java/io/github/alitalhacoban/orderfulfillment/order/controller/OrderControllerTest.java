@@ -5,8 +5,11 @@ import io.github.alitalhacoban.orderfulfillment.order.dto.OrderItemResponse;
 import io.github.alitalhacoban.orderfulfillment.order.dto.OrderResponse;
 import io.github.alitalhacoban.orderfulfillment.order.entity.OrderStatus;
 import io.github.alitalhacoban.orderfulfillment.order.exception.InvalidOrderException;
+import io.github.alitalhacoban.orderfulfillment.order.exception.InventoryUnavailableException;
 import io.github.alitalhacoban.orderfulfillment.order.exception.OrderNotFoundException;
+import io.github.alitalhacoban.orderfulfillment.order.exception.OrderRejectedException;
 import io.github.alitalhacoban.orderfulfillment.order.service.OrderService;
+import io.grpc.Status;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -37,9 +40,8 @@ class OrderControllerTest {
     private static final String VALID_REQUEST = """
             {
               "customerId": "11111111-1111-1111-1111-111111111111",
-              "currency": "EUR",
               "items": [
-                {"productId": "22222222-2222-2222-2222-222222222222", "quantity": 2, "unitPrice": 10.50}
+                {"productId": "22222222-2222-2222-2222-222222222222", "quantity": 2}
               ]
             }
             """;
@@ -68,9 +70,8 @@ class OrderControllerTest {
     void createOrder_invalidRequest_returnsBadRequestProblemWithFieldErrors() throws Exception {
         String invalidRequest = """
                 {
-                  "currency": "eur",
                   "items": [
-                    {"productId": "22222222-2222-2222-2222-222222222222", "quantity": 0, "unitPrice": 1.001}
+                    {"quantity": 0}
                   ]
                 }
                 """;
@@ -80,14 +81,14 @@ class OrderControllerTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.errors[*].field").value(containsInAnyOrder(
-                        "currency", "customerId", "items[0].quantity", "items[0].unitPrice")));
+                        "customerId", "items[0].productId", "items[0].quantity")));
         verifyNoInteractions(orderService);
     }
 
     @Test
     void createOrder_emptyItems_returnsBadRequest() throws Exception {
         String request = """
-                {"customerId": "11111111-1111-1111-1111-111111111111", "currency": "EUR", "items": []}
+                {"customerId": "11111111-1111-1111-1111-111111111111", "items": []}
                 """;
 
         mockMvc.perform(post("/orders").contentType(MediaType.APPLICATION_JSON).content(request))
@@ -111,6 +112,31 @@ class OrderControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Invalid order"))
                 .andExpect(jsonPath("$.detail").value("Product x appears more than once"));
+    }
+
+    @Test
+    void createOrder_orderRejected_returnsUnprocessableContentProblem() throws Exception {
+        when(orderService.createOrder(any(CreateOrderRequest.class)))
+                .thenThrow(new OrderRejectedException("Insufficient stock for product x: requested 2, available 0"));
+
+        mockMvc.perform(post("/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_REQUEST))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(422))
+                .andExpect(jsonPath("$.title").value("Order rejected"))
+                .andExpect(jsonPath("$.detail").value("Insufficient stock for product x: requested 2, available 0"));
+    }
+
+    @Test
+    void createOrder_inventoryUnavailable_returnsServiceUnavailableProblem() throws Exception {
+        when(orderService.createOrder(any(CreateOrderRequest.class)))
+                .thenThrow(new InventoryUnavailableException(Status.UNAVAILABLE.asRuntimeException()));
+
+        mockMvc.perform(post("/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_REQUEST))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.title").value("Inventory unavailable"));
     }
 
     @Test

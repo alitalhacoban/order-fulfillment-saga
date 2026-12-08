@@ -13,17 +13,21 @@ import io.github.alitalhacoban.orderfulfillment.order.dto.OrderItemResponse;
 import io.github.alitalhacoban.orderfulfillment.order.dto.OrderResponse;
 import io.github.alitalhacoban.orderfulfillment.order.entity.Order;
 import io.github.alitalhacoban.orderfulfillment.order.entity.OrderItem;
+import io.github.alitalhacoban.orderfulfillment.order.grpc.InventoryProduct;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
 
 @Component
 public class OrderMapper {
 
-    public Order toEntity(CreateOrderRequest request, Instant now) {
-        Order order = Order.create(request.customerId(), request.currency(), now);
+    public Order toEntity(CreateOrderRequest request, Map<UUID, InventoryProduct> products, Instant now) {
+        String currency = products.get(request.items().getFirst().productId()).currency();
+        Order order = Order.create(request.customerId(), currency, now);
         for (OrderItemRequest item : request.items()) {
-            order.addItem(item.productId(), item.quantity(), item.unitPrice());
+            order.addItem(item.productId(), item.quantity(), products.get(item.productId()).unitPrice());
         }
         return order;
     }

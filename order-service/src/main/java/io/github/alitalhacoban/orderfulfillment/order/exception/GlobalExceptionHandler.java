@@ -36,6 +36,22 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problem;
     }
 
+    @ExceptionHandler(OrderRejectedException.class)
+    public ProblemDetail handleOrderRejected(OrderRejectedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
+        problem.setTitle("Order rejected");
+        return problem;
+    }
+
+    @ExceptionHandler(InventoryUnavailableException.class)
+    public ProblemDetail handleInventoryUnavailable(InventoryUnavailableException ex) {
+        log.warn("Inventory lookup failed: {}", ex.getCause().getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.SERVICE_UNAVAILABLE, "Inventory service is unavailable, please retry later");
+        problem.setTitle("Inventory unavailable");
+        return problem;
+    }
+
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleUnexpected(Exception ex) {
         log.error("Unexpected error while handling request", ex);

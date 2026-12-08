@@ -16,4 +16,13 @@ public class ProductMapper {
                 product.getCurrency(),
                 product.getAvailableQuantity());
     }
+
+    public io.github.alitalhacoban.orderfulfillment.grpc.inventory.v1.Product toGrpcProduct(Product product) {
+        return io.github.alitalhacoban.orderfulfillment.grpc.inventory.v1.Product.newBuilder()
+                .setId(product.getId().toString())
+                .setUnitPrice(product.getUnitPrice().toPlainString())
+                .setCurrency(product.getCurrency())
+                .setAvailableQuantity(product.getAvailableQuantity())
+                .build();
+    }
 }

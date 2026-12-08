@@ -28,4 +28,22 @@ class ProductMapperTest {
         assertThat(response).isEqualTo(new ProductResponse(
                 product.getId(), "SKU-MONITOR", "27-inch Monitor", new BigDecimal("199.90"), "EUR", 10));
     }
+
+    @Test
+    void toGrpcProduct_product_mapsPriceAsPlainDecimalString() {
+        Product product = new Product();
+        product.setId(UUID.randomUUID());
+        product.setSku("SKU-MOUSE");
+        product.setName("Wireless Mouse");
+        product.setUnitPrice(new BigDecimal("5.00"));
+        product.setCurrency("EUR");
+        product.setAvailableQuantity(100);
+
+        var grpcProduct = productMapper.toGrpcProduct(product);
+
+        assertThat(grpcProduct.getId()).isEqualTo(product.getId().toString());
+        assertThat(grpcProduct.getUnitPrice()).isEqualTo("5.00");
+        assertThat(grpcProduct.getCurrency()).isEqualTo("EUR");
+        assertThat(grpcProduct.getAvailableQuantity()).isEqualTo(100);
+    }
 }

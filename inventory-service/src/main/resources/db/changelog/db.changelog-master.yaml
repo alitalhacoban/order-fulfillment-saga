@@ -26,3 +26,6 @@ databaseChangeLog:
   - include:
       file: changes/0009-add-processed-at-index-to-inbox-message.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/0010-seed-demo-products.yaml
+      relativeToChangelogFile: true

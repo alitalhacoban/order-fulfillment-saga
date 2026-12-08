@@ -94,14 +94,17 @@ infrastructure is up:
 
 All services can run at the same time; each has its own HTTP port (override with `SERVER_PORT`):
 
-| Service | HTTP port |
-|---|---|
-| `order-service` | `8081` |
-| `inventory-service` | `8082` |
-| `payment-service` | `8083` |
-| `shipping-service` | `8084` |
+| Service | HTTP port | gRPC port |
+|---|---|---|
+| `order-service` | `8081` | |
+| `inventory-service` | `8082` | `9082` (override with `GRPC_SERVER_PORT`) |
+| `payment-service` | `8083` | |
+| `shipping-service` | `8084` | |
 
 Port `8080` is reserved for the planned `api-gateway`.
+
+`order-service` calls inventory over gRPC at `localhost:9082` by default; override with `INVENTORY_GRPC_HOST` /
+`INVENTORY_GRPC_PORT`. Inventory must be running to create orders.
 
 Real environment variables take precedence over `.env`. The host and port default to the Compose mapping
 and can be overridden with `<SERVICE>_DB_HOST` / `<SERVICE>_DB_PORT` (e.g. `ORDER_DB_PORT`).
@@ -118,10 +121,13 @@ and can be overridden with `<SERVICE>_DB_HOST` / `<SERVICE>_DB_PORT` (e.g. `ORDE
 ```bash
 curl -i -X POST http://localhost:8081/orders -H 'Content-Type: application/json' -d '{
   "customerId": "11111111-1111-1111-1111-111111111111",
-  "currency": "EUR",
-  "items": [{"productId": "22222222-2222-2222-2222-222222222222", "quantity": 2, "unitPrice": 10.50}]
+  "items": [{"productId": "22222222-2222-2222-2222-222222222222", "quantity": 2}]
 }'
 ```
+
+Unit prices and the currency come from inventory (gRPC `ProductService.GetProducts`), not from the request.
+An unknown product, insufficient stock or mixed currencies return `422`; an unreachable inventory returns `503`.
+The stock check is a fast pre-check: the saga's stock reservation remains the final decision.
 
 With all four services running, the saga drives the order through the happy path:
 `StockReserved → ProcessPaymentCommand`, `PaymentCompleted → CreateShipmentCommand`,
@@ -137,8 +143,26 @@ With all four services running, the saga drives the order through the happy path
 curl -i 'http://localhost:8082/products?page=0&size=20&sort=sku'
 ```
 
-The database is seeded with five sample products (EUR). Their ids are fixed, so the order example above
+The database is seeded with sample products (EUR). Their ids are fixed, so the order example above
 (`22222222-…`, `33333333-…`) refers to real products; `SKU-WEBCAM` (`66666666-…`) has no stock.
+
+Three demo products trigger the mock payment provider, which reacts to the cents of the order total:
+
+| Product | Price | Example order | Outcome |
+|---|---|---|---|
+| `SKU-USB-CABLE` (`77777777-…`) | `3.01` | 1 × cable (total `3.01`) | payment declined → `ReleaseStock` → `CANCELLED` |
+| `SKU-ADAPTER` (`88888888-…`) | `7.02` | 1 × adapter (total `7.02`) | payment approved after a delay → `CONFIRMED` |
+| `SKU-CHARGER` (`99999999-…`) | `15.03` | 1 × charger + 10 × keyboard (11 items, total `120.03`) | shipment fails (over 10 items) → refund fails → `CANCELLATION_FAILED` |
+
+An order of more than 10 items without a demo product (e.g. 11 × keyboard) shows the full
+`ShipmentFailed → RefundPayment → ReleaseStock → CANCELLED` compensation.
+
+The same lookup is served over gRPC on port `9082` (server reflection is enabled):
+
+```bash
+grpcurl -plaintext -d '{"product_ids": ["22222222-2222-2222-2222-222222222222"]}' \
+  localhost:9082 orderfulfillment.inventory.v1.ProductService/GetProducts
+```
 
 Errors are returned as RFC 7807 `application/problem+json`; validation errors list the failing fields in `errors`.
 An unknown `sort` property returns `400`.
@@ -147,4 +171,5 @@ An unknown `sort` property returns `400`.
 
 Import `postman/order-fulfillment-saga.postman_collection.json` and `postman/local.postman_environment.json`,
 then select the `order-fulfillment-saga (local)` environment. **Create Order** stores the new id in `orderId`
-for **Get Order**. **List Products** shows the seeded products and their stock.
+for **Get Order**. **Create Order - insufficient stock** shows the `422` stock pre-check. **List Products** shows
+the seeded products and their stock.

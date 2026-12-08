@@ -10,11 +10,13 @@ import io.github.alitalhacoban.orderfulfillment.order.dto.OrderItemResponse;
 import io.github.alitalhacoban.orderfulfillment.order.dto.OrderResponse;
 import io.github.alitalhacoban.orderfulfillment.order.entity.Order;
 import io.github.alitalhacoban.orderfulfillment.order.entity.OrderStatus;
+import io.github.alitalhacoban.orderfulfillment.order.grpc.InventoryProduct;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,15 +28,18 @@ class OrderMapperTest {
     private final OrderMapper mapper = new OrderMapper();
 
     @Test
-    void toEntity_validRequest_createsPendingOrderWithItemsAndTotal() {
+    void toEntity_validRequest_createsPendingOrderWithInventoryPricesAndTotal() {
         UUID customerId = UUID.randomUUID();
         UUID firstProductId = UUID.randomUUID();
         UUID secondProductId = UUID.randomUUID();
-        CreateOrderRequest request = new CreateOrderRequest(customerId, "EUR", List.of(
-                new OrderItemRequest(firstProductId, 2, new BigDecimal("10.50")),
-                new OrderItemRequest(secondProductId, 1, new BigDecimal("5.00"))));
+        CreateOrderRequest request = new CreateOrderRequest(customerId, List.of(
+                new OrderItemRequest(firstProductId, 2),
+                new OrderItemRequest(secondProductId, 1)));
+        Map<UUID, InventoryProduct> products = Map.of(
+                firstProductId, new InventoryProduct(firstProductId, new BigDecimal("10.50"), "EUR", 100),
+                secondProductId, new InventoryProduct(secondProductId, new BigDecimal("5.00"), "EUR", 100));
 
-        Order order = mapper.toEntity(request, NOW);
+        Order order = mapper.toEntity(request, products, NOW);
 
         assertThat(order.getId()).isNotNull();
         assertThat(order.getCustomerId()).isEqualTo(customerId);
@@ -44,6 +49,7 @@ class OrderMapperTest {
         assertThat(order.getCreatedAt()).isEqualTo(NOW);
         assertThat(order.getItems()).hasSize(2);
         assertThat(order.getItems().getFirst().getProductId()).isEqualTo(firstProductId);
+        assertThat(order.getItems().getFirst().getUnitPrice()).isEqualByComparingTo("10.50");
         assertThat(order.getItems().getFirst().getOrder()).isSameAs(order);
     }
 

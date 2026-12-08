@@ -16,6 +16,8 @@ import io.github.alitalhacoban.orderfulfillment.order.dto.OrderItemRequest;
 import io.github.alitalhacoban.orderfulfillment.order.entity.OrderStatus;
 import io.github.alitalhacoban.orderfulfillment.order.entity.OrderStatusHistory;
 import io.github.alitalhacoban.orderfulfillment.order.entity.OutboxMessage;
+import io.github.alitalhacoban.orderfulfillment.order.grpc.InventoryClient;
+import io.github.alitalhacoban.orderfulfillment.order.grpc.InventoryProduct;
 import io.github.alitalhacoban.orderfulfillment.order.repository.InboxMessageRepository;
 import io.github.alitalhacoban.orderfulfillment.order.repository.OrderRepository;
 import io.github.alitalhacoban.orderfulfillment.order.repository.OrderStatusHistoryRepository;
@@ -33,6 +35,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
@@ -42,12 +45,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 @Import({TestcontainersConfiguration.class, SagaTimeoutIntegrationTest.TopicConfiguration.class})
 @SpringBootTest(properties = {"outbox.publisher.enabled=false", "saga.timeout.check-interval=1h"})
@@ -58,6 +64,9 @@ class SagaTimeoutIntegrationTest {
 
     @Autowired
     private OrderService orderService;
+
+    @MockitoBean
+    private InventoryClient inventoryClient;
 
     @Autowired
     private OrderRepository orderRepository;
@@ -185,8 +194,11 @@ class SagaTimeoutIntegrationTest {
     }
 
     private UUID createOrder() {
-        return orderService.createOrder(new CreateOrderRequest(UUID.randomUUID(), "EUR",
-                List.of(new OrderItemRequest(UUID.randomUUID(), 2, new BigDecimal("10.50"))))).id();
+        UUID productId = UUID.randomUUID();
+        when(inventoryClient.getProducts(any())).thenReturn(
+                Map.of(productId, new InventoryProduct(productId, new BigDecimal("10.50"), "EUR", 100)));
+        return orderService.createOrder(new CreateOrderRequest(UUID.randomUUID(),
+                List.of(new OrderItemRequest(productId, 2)))).id();
     }
 
     private void makeStale(UUID orderId, OrderStatus status) {

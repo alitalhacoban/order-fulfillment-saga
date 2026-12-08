@@ -1,0 +1,68 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0010-seed-demo-products
+      author: order-fulfillment-saga
+      changes:
+        - insert:
+            tableName: product
+            columns:
+              - column:
+                  name: id
+                  value: 77777777-7777-7777-7777-777777777777
+              - column:
+                  name: sku
+                  value: SKU-USB-CABLE
+              - column:
+                  name: name
+                  value: USB-C Cable
+              - column:
+                  name: unit_price
+                  valueNumeric: 3.01
+              - column:
+                  name: currency
+                  value: EUR
+              - column:
+                  name: available_quantity
+                  valueNumeric: 100
+        - insert:
+            tableName: product
+            columns:
+              - column:
+                  name: id
+                  value: 88888888-8888-8888-8888-888888888888
+              - column:
+                  name: sku
+                  value: SKU-ADAPTER
+              - column:
+                  name: name
+                  value: USB-C Adapter
+              - column:
+                  name: unit_price
+                  valueNumeric: 7.02
+              - column:
+                  name: currency
+                  value: EUR
+              - column:
+                  name: available_quantity
+                  valueNumeric: 100
+        - insert:
+            tableName: product
+            columns:
+              - column:
+                  name: id
+                  value: 99999999-9999-9999-9999-999999999999
+              - column:
+                  name: sku
+                  value: SKU-CHARGER
+              - column:
+                  name: name
+                  value: 65W Charger
+              - column:
+                  name: unit_price
+                  valueNumeric: 15.03
+              - column:
+                  name: currency
+                  value: EUR
+              - column:
+                  name: available_quantity
+                  valueNumeric: 100

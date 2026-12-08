@@ -28,15 +28,15 @@ class ProductApiIntegrationTest {
         mockMvc.perform(get("/products").param("size", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content", hasSize(2)))
-                .andExpect(jsonPath("$.content[0].sku").value("SKU-HEADSET"))
-                .andExpect(jsonPath("$.content[0].id").value("55555555-5555-5555-5555-555555555555"))
-                .andExpect(jsonPath("$.content[0].unitPrice").value(49.99))
-                .andExpect(jsonPath("$.content[0].availableQuantity").value(3))
-                .andExpect(jsonPath("$.content[1].sku").value("SKU-KEYBOARD"))
+                .andExpect(jsonPath("$.content[0].sku").value("SKU-ADAPTER"))
+                .andExpect(jsonPath("$.content[0].id").value("88888888-8888-8888-8888-888888888888"))
+                .andExpect(jsonPath("$.content[0].unitPrice").value(7.02))
+                .andExpect(jsonPath("$.content[0].availableQuantity").value(100))
+                .andExpect(jsonPath("$.content[1].sku").value("SKU-CHARGER"))
                 .andExpect(jsonPath("$.page.number").value(0))
                 .andExpect(jsonPath("$.page.size").value(2))
-                .andExpect(jsonPath("$.page.totalElements").value(5))
-                .andExpect(jsonPath("$.page.totalPages").value(3));
+                .andExpect(jsonPath("$.page.totalElements").value(8))
+                .andExpect(jsonPath("$.page.totalPages").value(4));
     }
 
     @Test

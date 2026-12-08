@@ -7,6 +7,8 @@ import io.github.alitalhacoban.orderfulfillment.order.TestcontainersConfiguratio
 import io.github.alitalhacoban.orderfulfillment.order.dto.CreateOrderRequest;
 import io.github.alitalhacoban.orderfulfillment.order.dto.OrderItemRequest;
 import io.github.alitalhacoban.orderfulfillment.order.entity.OrderStatus;
+import io.github.alitalhacoban.orderfulfillment.order.grpc.InventoryClient;
+import io.github.alitalhacoban.orderfulfillment.order.grpc.InventoryProduct;
 import io.github.alitalhacoban.orderfulfillment.order.repository.OrderRepository;
 import io.github.alitalhacoban.orderfulfillment.order.saga.OrderSagaOrchestrator;
 import io.github.alitalhacoban.orderfulfillment.order.service.OrderService;
@@ -25,6 +27,7 @@ import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -33,6 +36,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -41,6 +45,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @Import({TestcontainersConfiguration.class, DeadLetterIntegrationTest.TopicConfiguration.class})
 @SpringBootTest(properties = "outbox.publisher.enabled=false")
@@ -66,6 +71,9 @@ class DeadLetterIntegrationTest {
     @MockitoSpyBean
     private OrderSagaOrchestrator orderSagaOrchestrator;
 
+    @MockitoBean
+    private InventoryClient inventoryClient;
+
     @Test
     void onMessage_missingHeaders_publishesRecordToDeadLetterTopic() throws Exception {
         String key = UUID.randomUUID().toString();
@@ -85,8 +93,11 @@ class DeadLetterIntegrationTest {
         doThrow(new TransientDataAccessResourceException("temporary failure"))
                 .doCallRealMethod()
                 .when(orderSagaOrchestrator).onStockReserved(any());
-        UUID orderId = orderService.createOrder(new CreateOrderRequest(UUID.randomUUID(), "EUR",
-                List.of(new OrderItemRequest(UUID.randomUUID(), 1, new BigDecimal("10.00"))))).id();
+        UUID productId = UUID.randomUUID();
+        when(inventoryClient.getProducts(any())).thenReturn(
+                Map.of(productId, new InventoryProduct(productId, new BigDecimal("10.00"), "EUR", 100)));
+        UUID orderId = orderService.createOrder(new CreateOrderRequest(UUID.randomUUID(),
+                List.of(new OrderItemRequest(productId, 1)))).id();
 
         ProducerRecord<String, String> record = new ProducerRecord<>(Topics.INVENTORY_STOCK_RESERVED_REPLY,
                 orderId.toString(), jsonMapper.writeValueAsString(new StockReserved(orderId)));
