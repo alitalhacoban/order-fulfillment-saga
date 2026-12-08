@@ -26,8 +26,9 @@ Shared modules:
 | Module | Content |
 |---|---|
 | `common-events` | Kafka message contracts: metadata, envelope, header names, topic names |
+| `grpc-contracts` | gRPC `.proto` definitions and generated stubs (inventory `ProductService`) |
 
-Planned: `api-gateway`, `notification-service`, and the shared module `grpc-contracts`.
+Planned: `api-gateway` and `notification-service`.
 
 Outbox and inbox infrastructure is not shared: each service keeps its own copy in its `messaging` package.
 

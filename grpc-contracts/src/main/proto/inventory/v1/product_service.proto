@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package orderfulfillment.inventory.v1;
+
+option java_multiple_files = true;
+option java_package = "io.github.alitalhacoban.orderfulfillment.grpc.inventory.v1";
+
+service ProductService {
+  rpc GetProducts(GetProductsRequest) returns (GetProductsResponse);
+}
+
+message GetProductsRequest {
+  repeated string product_ids = 1;
+}
+
+message GetProductsResponse {
+  repeated Product products = 1;
+}
+
+message Product {
+  string id = 1;
+  string unit_price = 2;
+  string currency = 3;
+  int32 available_quantity = 4;
+}
