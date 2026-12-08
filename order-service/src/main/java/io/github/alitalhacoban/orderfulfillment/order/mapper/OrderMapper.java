@@ -1,6 +1,9 @@
 package io.github.alitalhacoban.orderfulfillment.order.mapper;
 
+import io.github.alitalhacoban.orderfulfillment.common.events.command.CreateShipmentCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.command.ProcessPaymentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveStockCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderConfirmed;
 import io.github.alitalhacoban.orderfulfillment.order.dto.CreateOrderRequest;
 import io.github.alitalhacoban.orderfulfillment.order.dto.OrderItemRequest;
 import io.github.alitalhacoban.orderfulfillment.order.dto.OrderItemResponse;
@@ -29,6 +32,7 @@ public class OrderMapper {
                 order.getStatus(),
                 order.getTotalAmount(),
                 order.getCurrency(),
+                order.getTrackingNumber(),
                 order.getItems().stream().map(this::toItemResponse).toList(),
                 order.getCreatedAt(),
                 order.getUpdatedAt());
@@ -40,6 +44,22 @@ public class OrderMapper {
                 order.getItems().stream()
                         .map(item -> new ReserveStockCommand.Item(item.getProductId(), item.getQuantity()))
                         .toList());
+    }
+
+    public ProcessPaymentCommand toProcessPaymentCommand(Order order) {
+        return new ProcessPaymentCommand(order.getId(), order.getTotalAmount(), order.getCurrency());
+    }
+
+    public CreateShipmentCommand toCreateShipmentCommand(Order order) {
+        return new CreateShipmentCommand(
+                order.getId(),
+                order.getItems().stream()
+                        .map(item -> new CreateShipmentCommand.Item(item.getProductId(), item.getQuantity()))
+                        .toList());
+    }
+
+    public OrderConfirmed toOrderConfirmed(Order order) {
+        return new OrderConfirmed(order.getId(), order.getCustomerId(), order.getTrackingNumber());
     }
 
     private OrderItemResponse toItemResponse(OrderItem item) {

@@ -39,7 +39,8 @@ class OrderRepositoryIntegrationTest {
     @Test
     void liquibase_onStartup_createsOrdersAndOrderItemTables() {
         assertThat(columnsOf("orders")).containsExactlyInAnyOrder(
-                "id", "customer_id", "status", "total_amount", "currency", "version", "created_at", "updated_at");
+                "id", "customer_id", "status", "total_amount", "currency", "tracking_number", "version", "created_at",
+                "updated_at");
         assertThat(columnsOf("order_item")).containsExactlyInAnyOrder(
                 "id", "order_id", "product_id", "quantity", "unit_price");
     }

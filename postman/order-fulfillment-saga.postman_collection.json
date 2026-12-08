@@ -117,6 +117,12 @@
                   "});",
                   "pm.test('returns the requested order', function () {",
                   "    pm.expect(pm.response.json().id).to.eql(pm.environment.get('orderId'));",
+                  "});",
+                  "pm.test('confirmed order has a tracking number', function () {",
+                  "    const order = pm.response.json();",
+                  "    if (order.status === 'CONFIRMED') {",
+                  "        pm.expect(order.trackingNumber).to.match(/^SHP-[0-9A-F]{12}$/);",
+                  "    }",
                   "});"
                 ]
               }
@@ -135,7 +141,7 @@
                 "{{orderId}}"
               ]
             },
-            "description": "Returns the order with its items, or 404 application/problem+json when it does not exist."
+            "description": "Returns the order with its items, or 404 application/problem+json when it does not exist. With all services running the saga moves the order PENDING -> STOCK_RESERVED -> PAID -> CONFIRMED within a few seconds; trackingNumber appears once it is CONFIRMED."
           }
         }
       ]

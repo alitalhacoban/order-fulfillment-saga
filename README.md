@@ -112,7 +112,7 @@ and can be overridden with `<SERVICE>_DB_HOST` / `<SERVICE>_DB_PORT` (e.g. `ORDE
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/orders` | Creates a `PENDING` order and starts the saga (`ReserveStockCommand` via the outbox). Returns `201` with a `Location` header |
-| `GET` | `/orders/{id}` | Returns the order with its items |
+| `GET` | `/orders/{id}` | Returns the order with its items and status; `trackingNumber` is present once the order is `CONFIRMED` |
 
 ```bash
 curl -i -X POST http://localhost:8081/orders -H 'Content-Type: application/json' -d '{
@@ -121,6 +121,10 @@ curl -i -X POST http://localhost:8081/orders -H 'Content-Type: application/json'
   "items": [{"productId": "22222222-2222-2222-2222-222222222222", "quantity": 2, "unitPrice": 10.50}]
 }'
 ```
+
+With all four services running, the saga drives the order through the happy path:
+`StockReserved → ProcessPaymentCommand`, `PaymentCompleted → CreateShipmentCommand`,
+`ShipmentCreated → CONFIRMED` plus an `OrderConfirmed` event on `order.order-confirmed.event.v1`.
 
 ### Inventory Service (`http://localhost:8082`)
 

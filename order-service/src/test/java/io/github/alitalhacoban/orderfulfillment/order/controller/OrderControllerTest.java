@@ -161,6 +161,7 @@ class OrderControllerTest {
                 OrderStatus.PENDING,
                 new BigDecimal("21.00"),
                 "EUR",
+                null,
                 List.of(new OrderItemResponse(UUID.randomUUID(),
                         UUID.fromString("22222222-2222-2222-2222-222222222222"), 2,
                         new BigDecimal("10.50"), new BigDecimal("21.00"))),

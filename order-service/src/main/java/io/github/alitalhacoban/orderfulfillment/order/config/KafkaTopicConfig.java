@@ -19,4 +19,28 @@ public class KafkaTopicConfig {
                 .replicas(REPLICAS)
                 .build();
     }
+
+    @Bean
+    NewTopic processPaymentCommandTopic() {
+        return TopicBuilder.name(Topics.PAYMENT_PROCESS_PAYMENT_COMMAND)
+                .partitions(PARTITIONS)
+                .replicas(REPLICAS)
+                .build();
+    }
+
+    @Bean
+    NewTopic createShipmentCommandTopic() {
+        return TopicBuilder.name(Topics.SHIPPING_CREATE_SHIPMENT_COMMAND)
+                .partitions(PARTITIONS)
+                .replicas(REPLICAS)
+                .build();
+    }
+
+    @Bean
+    NewTopic orderConfirmedEventTopic() {
+        return TopicBuilder.name(Topics.ORDER_ORDER_CONFIRMED_EVENT)
+                .partitions(PARTITIONS)
+                .replicas(REPLICAS)
+                .build();
+    }
 }

@@ -43,6 +43,9 @@ public class Order {
     @Column(name = "currency", nullable = false)
     private String currency;
 
+    @Column(name = "tracking_number")
+    private String trackingNumber;
+
     @Version
     @Column(name = "version", nullable = false)
     private Long version;

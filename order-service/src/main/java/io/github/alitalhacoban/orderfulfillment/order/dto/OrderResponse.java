@@ -16,6 +16,7 @@ public record OrderResponse(
         @JsonProperty("status") OrderStatus status,
         @JsonProperty("totalAmount") BigDecimal totalAmount,
         @JsonProperty("currency") String currency,
+        @JsonProperty("trackingNumber") String trackingNumber,
         @JsonProperty("items") List<OrderItemResponse> items,
         @JsonProperty("createdAt") Instant createdAt,
         @JsonProperty("updatedAt") Instant updatedAt) {

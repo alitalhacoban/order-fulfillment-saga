@@ -17,3 +17,6 @@ databaseChangeLog:
   - include:
       file: changes/0006-create-order-status-history-table.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/0007-add-tracking-number-to-orders.yaml
+      relativeToChangelogFile: true

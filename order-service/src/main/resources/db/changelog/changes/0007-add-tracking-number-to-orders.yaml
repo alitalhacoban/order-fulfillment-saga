@@ -1,0 +1,11 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0007-add-tracking-number-to-orders
+      author: order-fulfillment-saga
+      changes:
+        - addColumn:
+            tableName: orders
+            columns:
+              - column:
+                  name: tracking_number
+                  type: varchar(20)

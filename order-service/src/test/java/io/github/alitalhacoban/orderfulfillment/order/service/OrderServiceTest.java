@@ -1,8 +1,5 @@
 package io.github.alitalhacoban.orderfulfillment.order.service;
 
-import io.github.alitalhacoban.orderfulfillment.common.events.MessageEnvelope;
-import io.github.alitalhacoban.orderfulfillment.common.events.Topics;
-import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveStockCommand;
 import io.github.alitalhacoban.orderfulfillment.order.dto.CreateOrderRequest;
 import io.github.alitalhacoban.orderfulfillment.order.dto.OrderItemRequest;
 import io.github.alitalhacoban.orderfulfillment.order.dto.OrderResponse;
@@ -11,9 +8,8 @@ import io.github.alitalhacoban.orderfulfillment.order.entity.OrderStatus;
 import io.github.alitalhacoban.orderfulfillment.order.exception.InvalidOrderException;
 import io.github.alitalhacoban.orderfulfillment.order.exception.OrderNotFoundException;
 import io.github.alitalhacoban.orderfulfillment.order.mapper.OrderMapper;
-import io.github.alitalhacoban.orderfulfillment.order.messaging.OutboxWriter;
 import io.github.alitalhacoban.orderfulfillment.order.repository.OrderRepository;
-import io.github.alitalhacoban.orderfulfillment.order.saga.OrderStateMachine;
+import io.github.alitalhacoban.orderfulfillment.order.saga.OrderSagaOrchestrator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,7 +28,6 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -46,21 +41,18 @@ class OrderServiceTest {
     private OrderRepository orderRepository;
 
     @Mock
-    private OutboxWriter outboxWriter;
-
-    @Mock
-    private OrderStateMachine orderStateMachine;
+    private OrderSagaOrchestrator orderSagaOrchestrator;
 
     private OrderService orderService;
 
     @BeforeEach
     void setUp() {
         orderService = new OrderService(
-                orderRepository, outboxWriter, new OrderMapper(), orderStateMachine, Clock.fixed(NOW, ZoneOffset.UTC));
+                orderRepository, new OrderMapper(), orderSagaOrchestrator, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
-    void createOrder_validRequest_savesOrderAndWritesReserveStockCommand() {
+    void createOrder_validRequest_savesOrderAndStartsSaga() {
         when(orderRepository.save(any(Order.class))).thenAnswer(invocation -> invocation.getArgument(0));
         UUID productId = UUID.randomUUID();
         CreateOrderRequest request = new CreateOrderRequest(UUID.randomUUID(), "EUR",
@@ -71,19 +63,10 @@ class OrderServiceTest {
         assertThat(response.status()).isEqualTo(OrderStatus.PENDING);
         assertThat(response.totalAmount()).isEqualByComparingTo("20.00");
         assertThat(response.createdAt()).isEqualTo(NOW);
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<MessageEnvelope<ReserveStockCommand>> envelopeCaptor = ArgumentCaptor.forClass(MessageEnvelope.class);
-        verify(outboxWriter).save(
-                eq(Topics.INVENTORY_RESERVE_STOCK_COMMAND), eq("Order"), eq(response.id()), envelopeCaptor.capture());
-        MessageEnvelope<ReserveStockCommand> envelope = envelopeCaptor.getValue();
-        assertThat(envelope.metadata().correlationId()).isEqualTo(response.id());
-        assertThat(envelope.metadata().eventType()).isEqualTo(ReserveStockCommand.EVENT_TYPE);
-        assertThat(envelope.metadata().occurredAt()).isEqualTo(NOW);
-        assertThat(envelope.payload().orderId()).isEqualTo(response.id());
-        assertThat(envelope.payload().items()).containsExactly(new ReserveStockCommand.Item(productId, 2));
         ArgumentCaptor<Order> orderCaptor = ArgumentCaptor.forClass(Order.class);
-        verify(orderStateMachine).start(orderCaptor.capture());
+        verify(orderSagaOrchestrator).start(orderCaptor.capture());
         assertThat(orderCaptor.getValue().getId()).isEqualTo(response.id());
+        assertThat(orderCaptor.getValue().getItems().getFirst().getProductId()).isEqualTo(productId);
     }
 
     @Test
@@ -96,7 +79,7 @@ class OrderServiceTest {
         assertThatThrownBy(() -> orderService.createOrder(request))
                 .isInstanceOf(InvalidOrderException.class)
                 .hasMessageContaining(productId.toString());
-        verifyNoInteractions(orderRepository, outboxWriter, orderStateMachine);
+        verifyNoInteractions(orderRepository, orderSagaOrchestrator);
     }
 
     @Test
