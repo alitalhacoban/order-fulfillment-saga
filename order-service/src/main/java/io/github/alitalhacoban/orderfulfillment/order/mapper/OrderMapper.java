@@ -1,5 +1,6 @@
 package io.github.alitalhacoban.orderfulfillment.order.mapper;
 
+import io.github.alitalhacoban.orderfulfillment.common.events.command.CancelShipmentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.CreateShipmentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ProcessPaymentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.RefundPaymentCommand;
@@ -66,6 +67,10 @@ public class OrderMapper {
 
     public ReleaseStockCommand toReleaseStockCommand(Order order) {
         return new ReleaseStockCommand(order.getId());
+    }
+
+    public CancelShipmentCommand toCancelShipmentCommand(Order order) {
+        return new CancelShipmentCommand(order.getId());
     }
 
     public OrderConfirmed toOrderConfirmed(Order order) {

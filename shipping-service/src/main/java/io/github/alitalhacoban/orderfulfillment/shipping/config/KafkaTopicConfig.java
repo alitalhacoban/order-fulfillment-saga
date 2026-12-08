@@ -5,6 +5,9 @@ import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.core.KafkaAdmin;
+
+import java.util.stream.Stream;
 
 @Configuration(proxyBeanMethods = false)
 public class KafkaTopicConfig {
@@ -34,5 +37,17 @@ public class KafkaTopicConfig {
                 .partitions(PARTITIONS)
                 .replicas(REPLICAS)
                 .build();
+    }
+
+    @Bean
+    KafkaAdmin.NewTopics deadLetterTopics() {
+        return new KafkaAdmin.NewTopics(Stream.of(
+                        Topics.SHIPPING_CREATE_SHIPMENT_COMMAND,
+                        Topics.SHIPPING_CANCEL_SHIPMENT_COMMAND)
+                .map(topic -> TopicBuilder.name(topic + KafkaErrorHandlingConfig.DEAD_LETTER_TOPIC_SUFFIX)
+                        .partitions(PARTITIONS)
+                        .replicas(REPLICAS)
+                        .build())
+                .toArray(NewTopic[]::new));
     }
 }

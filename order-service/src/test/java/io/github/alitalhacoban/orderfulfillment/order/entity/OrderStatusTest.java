@@ -12,6 +12,7 @@ class OrderStatusTest {
     @CsvSource({
             "PENDING, STOCK_RESERVED",
             "PENDING, CANCELLED",
+            "PENDING, CANCELLING",
             "STOCK_RESERVED, PAID",
             "STOCK_RESERVED, CANCELLING",
             "PAID, CONFIRMED",
@@ -26,7 +27,6 @@ class OrderStatusTest {
     @ParameterizedTest
     @CsvSource({
             "PENDING, PAID",
-            "PENDING, CANCELLING",
             "PENDING, PENDING",
             "STOCK_RESERVED, CONFIRMED",
             "STOCK_RESERVED, CANCELLED",

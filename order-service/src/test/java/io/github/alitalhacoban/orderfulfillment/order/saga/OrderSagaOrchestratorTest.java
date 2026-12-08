@@ -3,6 +3,7 @@ package io.github.alitalhacoban.orderfulfillment.order.saga;
 import io.github.alitalhacoban.orderfulfillment.common.events.MessageEnvelope;
 import io.github.alitalhacoban.orderfulfillment.common.events.MessageMetadata;
 import io.github.alitalhacoban.orderfulfillment.common.events.Topics;
+import io.github.alitalhacoban.orderfulfillment.common.events.command.CancelShipmentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.CreateShipmentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ProcessPaymentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.RefundPaymentCommand;
@@ -13,6 +14,7 @@ import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentCompl
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentFailed;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentRefundFailed;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentRefunded;
+import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentCancelled;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentCreated;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentFailed;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReleased;
@@ -131,11 +133,136 @@ class OrderSagaOrchestratorTest {
     }
 
     @Test
-    void onStockReserved_cancelledOrder_skipsWithoutCommand() {
+    void onStockReserved_cancelledOrder_resendsReleaseStockWithoutTransition() {
         Order order = stored(orderIn(OrderStatus.CANCELLED));
 
         orchestrator.onStockReserved(envelope(StockReserved.EVENT_TYPE, new StockReserved(order.getId())));
 
+        verifyNoInteractions(orderStateMachine);
+        MessageEnvelope<?> envelope = capturedEnvelope(Topics.INVENTORY_RELEASE_STOCK_COMMAND, order.getId());
+        assertThat(envelope.metadata().correlationId()).isEqualTo(correlationId);
+        assertThat(envelope.payload()).isEqualTo(new ReleaseStockCommand(order.getId()));
+    }
+
+    @Test
+    void onStockReserved_cancellingOrder_resendsReleaseStockWithoutTransition() {
+        Order order = stored(orderIn(OrderStatus.CANCELLING));
+
+        orchestrator.onStockReserved(envelope(StockReserved.EVENT_TYPE, new StockReserved(order.getId())));
+
+        verifyNoInteractions(orderStateMachine);
+        MessageEnvelope<?> envelope = capturedEnvelope(Topics.INVENTORY_RELEASE_STOCK_COMMAND, order.getId());
+        assertThat(envelope.payload()).isEqualTo(new ReleaseStockCommand(order.getId()));
+    }
+
+    @Test
+    void onStockReserved_confirmedOrder_skipsWithoutCommand() {
+        Order order = stored(orderIn(OrderStatus.CONFIRMED));
+
+        orchestrator.onStockReserved(envelope(StockReserved.EVENT_TYPE, new StockReserved(order.getId())));
+
+        verifyNoInteractions(orderStateMachine, outboxWriter);
+    }
+
+    @Test
+    void onPaymentCompleted_cancellingOrder_resendsRefundPaymentWithoutTransition() {
+        Order order = stored(orderIn(OrderStatus.CANCELLING));
+
+        orchestrator.onPaymentCompleted(envelope(PaymentCompleted.EVENT_TYPE, new PaymentCompleted(order.getId())));
+
+        verifyNoInteractions(orderStateMachine);
+        MessageEnvelope<?> envelope = capturedEnvelope(Topics.PAYMENT_REFUND_PAYMENT_COMMAND, order.getId());
+        assertThat(envelope.metadata().eventType()).isEqualTo(RefundPaymentCommand.EVENT_TYPE);
+        assertThat(envelope.payload()).isEqualTo(new RefundPaymentCommand(order.getId()));
+    }
+
+    @Test
+    void onShipmentCreated_cancelledOrder_resendsCancelShipmentWithoutStoringTrackingNumber() {
+        Order order = stored(orderIn(OrderStatus.CANCELLED));
+
+        orchestrator.onShipmentCreated(envelope(ShipmentCreated.EVENT_TYPE,
+                new ShipmentCreated(order.getId(), "SHP-0123456789AB")));
+
+        assertThat(order.getTrackingNumber()).isNull();
+        verifyNoInteractions(orderStateMachine);
+        MessageEnvelope<?> envelope = capturedEnvelope(Topics.SHIPPING_CANCEL_SHIPMENT_COMMAND, order.getId());
+        assertThat(envelope.metadata().eventType()).isEqualTo(CancelShipmentCommand.EVENT_TYPE);
+        assertThat(envelope.payload()).isEqualTo(new CancelShipmentCommand(order.getId()));
+    }
+
+    @Test
+    void onShipmentCreated_cancellationFailedOrder_skipsWithoutCommand() {
+        Order order = stored(orderIn(OrderStatus.CANCELLATION_FAILED));
+
+        orchestrator.onShipmentCreated(envelope(ShipmentCreated.EVENT_TYPE,
+                new ShipmentCreated(order.getId(), "SHP-0123456789AB")));
+
+        verifyNoInteractions(orderStateMachine, outboxWriter);
+    }
+
+    @Test
+    void onShipmentCancelled_cancellingOrder_writesRefundPaymentCommandWithoutTransition() {
+        Order order = stored(orderIn(OrderStatus.CANCELLING));
+
+        orchestrator.onShipmentCancelled(envelope(ShipmentCancelled.EVENT_TYPE, new ShipmentCancelled(order.getId())));
+
+        verifyNoInteractions(orderStateMachine);
+        MessageEnvelope<?> envelope = capturedEnvelope(Topics.PAYMENT_REFUND_PAYMENT_COMMAND, order.getId());
+        assertThat(envelope.metadata().correlationId()).isEqualTo(correlationId);
+        assertThat(envelope.payload()).isEqualTo(new RefundPaymentCommand(order.getId()));
+    }
+
+    @Test
+    void onShipmentCancelled_cancelledOrder_skipsWithoutCommand() {
+        Order order = stored(orderIn(OrderStatus.CANCELLED));
+
+        orchestrator.onShipmentCancelled(envelope(ShipmentCancelled.EVENT_TYPE, new ShipmentCancelled(order.getId())));
+
+        verifyNoInteractions(orderStateMachine, outboxWriter);
+    }
+
+    @Test
+    void onTimeout_pendingOrder_movesToCancellingAndWritesReleaseStockCommand() {
+        Order order = orderIn(OrderStatus.PENDING);
+
+        orchestrator.onTimeout(order);
+
+        verify(orderStateMachine).transition(order, OrderStatus.CANCELLING, "TIMEOUT");
+        MessageEnvelope<?> envelope = capturedEnvelope(Topics.INVENTORY_RELEASE_STOCK_COMMAND, order.getId());
+        assertThat(envelope.metadata().correlationId()).isEqualTo(order.getId());
+        assertThat(envelope.payload()).isEqualTo(new ReleaseStockCommand(order.getId()));
+    }
+
+    @Test
+    void onTimeout_stockReservedOrder_movesToCancellingAndWritesRefundPaymentCommand() {
+        Order order = orderIn(OrderStatus.STOCK_RESERVED);
+
+        orchestrator.onTimeout(order);
+
+        verify(orderStateMachine).transition(order, OrderStatus.CANCELLING, "TIMEOUT");
+        MessageEnvelope<?> envelope = capturedEnvelope(Topics.PAYMENT_REFUND_PAYMENT_COMMAND, order.getId());
+        assertThat(envelope.metadata().correlationId()).isEqualTo(order.getId());
+        assertThat(envelope.payload()).isEqualTo(new RefundPaymentCommand(order.getId()));
+    }
+
+    @Test
+    void onTimeout_paidOrder_movesToCancellingAndWritesCancelShipmentCommand() {
+        Order order = orderIn(OrderStatus.PAID);
+
+        orchestrator.onTimeout(order);
+
+        verify(orderStateMachine).transition(order, OrderStatus.CANCELLING, "TIMEOUT");
+        MessageEnvelope<?> envelope = capturedEnvelope(Topics.SHIPPING_CANCEL_SHIPMENT_COMMAND, order.getId());
+        assertThat(envelope.metadata().correlationId()).isEqualTo(order.getId());
+        assertThat(envelope.payload()).isEqualTo(new CancelShipmentCommand(order.getId()));
+    }
+
+    @Test
+    void onTimeout_cancellingOrder_throwsIllegalStateException() {
+        Order order = orderIn(OrderStatus.CANCELLING);
+
+        assertThatThrownBy(() -> orchestrator.onTimeout(order))
+                .isInstanceOf(IllegalStateException.class);
         verifyNoInteractions(orderStateMachine, outboxWriter);
     }
 

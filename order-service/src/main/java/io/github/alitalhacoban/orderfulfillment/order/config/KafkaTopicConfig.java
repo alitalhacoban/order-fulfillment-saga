@@ -5,6 +5,9 @@ import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.core.KafkaAdmin;
+
+import java.util.stream.Stream;
 
 @Configuration(proxyBeanMethods = false)
 public class KafkaTopicConfig {
@@ -53,10 +56,38 @@ public class KafkaTopicConfig {
     }
 
     @Bean
+    NewTopic cancelShipmentCommandTopic() {
+        return TopicBuilder.name(Topics.SHIPPING_CANCEL_SHIPMENT_COMMAND)
+                .partitions(PARTITIONS)
+                .replicas(REPLICAS)
+                .build();
+    }
+
+    @Bean
     NewTopic orderConfirmedEventTopic() {
         return TopicBuilder.name(Topics.ORDER_ORDER_CONFIRMED_EVENT)
                 .partitions(PARTITIONS)
                 .replicas(REPLICAS)
                 .build();
+    }
+
+    @Bean
+    KafkaAdmin.NewTopics deadLetterTopics() {
+        return new KafkaAdmin.NewTopics(Stream.of(
+                        Topics.INVENTORY_STOCK_RESERVED_REPLY,
+                        Topics.INVENTORY_STOCK_RESERVATION_FAILED_REPLY,
+                        Topics.INVENTORY_STOCK_RELEASED_REPLY,
+                        Topics.PAYMENT_PAYMENT_COMPLETED_REPLY,
+                        Topics.PAYMENT_PAYMENT_FAILED_REPLY,
+                        Topics.PAYMENT_PAYMENT_REFUNDED_REPLY,
+                        Topics.PAYMENT_PAYMENT_REFUND_FAILED_REPLY,
+                        Topics.SHIPPING_SHIPMENT_CREATED_REPLY,
+                        Topics.SHIPPING_SHIPMENT_FAILED_REPLY,
+                        Topics.SHIPPING_SHIPMENT_CANCELLED_REPLY)
+                .map(topic -> TopicBuilder.name(topic + KafkaErrorHandlingConfig.DEAD_LETTER_TOPIC_SUFFIX)
+                        .partitions(PARTITIONS)
+                        .replicas(REPLICAS)
+                        .build())
+                .toArray(NewTopic[]::new));
     }
 }

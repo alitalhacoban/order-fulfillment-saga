@@ -1,0 +1,13 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0008-add-status-updated-at-index-to-orders
+      author: order-fulfillment-saga
+      changes:
+        - createIndex:
+            tableName: orders
+            indexName: idx_orders_status_updated_at
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: updated_at
