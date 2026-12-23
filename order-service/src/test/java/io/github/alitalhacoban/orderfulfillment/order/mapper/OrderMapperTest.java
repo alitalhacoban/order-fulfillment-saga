@@ -3,6 +3,7 @@ package io.github.alitalhacoban.orderfulfillment.order.mapper;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.CreateShipmentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ProcessPaymentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveStockCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderCancelled;
 import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderConfirmed;
 import io.github.alitalhacoban.orderfulfillment.order.dto.CreateOrderRequest;
 import io.github.alitalhacoban.orderfulfillment.order.dto.OrderItemRequest;
@@ -139,5 +140,14 @@ class OrderMapperTest {
         OrderConfirmed event = mapper.toOrderConfirmed(order);
 
         assertThat(event).isEqualTo(new OrderConfirmed(order.getId(), order.getCustomerId(), "SHP-0123456789AB"));
+    }
+
+    @Test
+    void toOrderCancelled_order_containsCustomer() {
+        Order order = Order.create(UUID.randomUUID(), "EUR", NOW);
+
+        OrderCancelled event = mapper.toOrderCancelled(order);
+
+        assertThat(event).isEqualTo(new OrderCancelled(order.getId(), order.getCustomerId()));
     }
 }

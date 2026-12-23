@@ -9,6 +9,7 @@ import io.github.alitalhacoban.orderfulfillment.common.events.command.ProcessPay
 import io.github.alitalhacoban.orderfulfillment.common.events.command.RefundPaymentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReleaseStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveStockCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderCancelled;
 import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderConfirmed;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentCompleted;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentFailed;
@@ -304,14 +305,14 @@ class OrderSagaOrchestratorTest {
     }
 
     @Test
-    void onStockReservationFailed_pendingOrder_cancelsWithReason() {
+    void onStockReservationFailed_pendingOrder_cancelsWithReasonAndWritesOrderCancelled() {
         Order order = stored(orderIn(OrderStatus.PENDING));
 
         orchestrator.onStockReservationFailed(envelope(StockReservationFailed.EVENT_TYPE,
                 new StockReservationFailed(order.getId(), StockReservationFailed.Reason.INSUFFICIENT_STOCK)));
 
         verify(orderStateMachine).transition(order, OrderStatus.CANCELLED, "INSUFFICIENT_STOCK");
-        verifyNoInteractions(outboxWriter);
+        assertOrderCancelledWritten(order);
     }
 
     @Test
@@ -366,13 +367,13 @@ class OrderSagaOrchestratorTest {
     }
 
     @Test
-    void onStockReleased_cancellingOrder_cancels() {
+    void onStockReleased_cancellingOrder_cancelsAndWritesOrderCancelled() {
         Order order = stored(orderIn(OrderStatus.CANCELLING));
 
         orchestrator.onStockReleased(envelope(StockReleased.EVENT_TYPE, new StockReleased(order.getId())));
 
         verify(orderStateMachine).transition(order, OrderStatus.CANCELLED, null);
-        verifyNoInteractions(outboxWriter);
+        assertOrderCancelledWritten(order);
     }
 
     @Test
@@ -440,6 +441,13 @@ class OrderSagaOrchestratorTest {
                 .isInstanceOf(InvalidMessageException.class)
                 .hasMessageContaining(orderId.toString());
         verifyNoInteractions(orderStateMachine, outboxWriter);
+    }
+
+    private void assertOrderCancelledWritten(Order order) {
+        MessageEnvelope<?> envelope = capturedEnvelope(Topics.ORDER_ORDER_CANCELLED_EVENT, order.getId());
+        assertThat(envelope.metadata().correlationId()).isEqualTo(correlationId);
+        assertThat(envelope.metadata().eventType()).isEqualTo(OrderCancelled.EVENT_TYPE);
+        assertThat(envelope.payload()).isEqualTo(new OrderCancelled(order.getId(), order.getCustomerId()));
     }
 
     private Order orderIn(OrderStatus status) {

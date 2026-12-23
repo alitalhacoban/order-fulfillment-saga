@@ -6,7 +6,7 @@ payment is taken and shipping is started, all coordinated as a distributed trans
 
 > **Status: work in progress.** Done: the four business services, the saga orchestrator with compensation
 > and timeouts, transactional outbox and inbox, Kafka retry with dead letter topics, the gRPC price/stock
-> lookup, `api-gateway` routing, and JWT security with Keycloak. Planned: `notification-service`, architecture diagram.
+> lookup, `api-gateway` routing, JWT security with Keycloak, and `notification-service`. Planned: architecture diagram.
 
 ## Goals
 
@@ -23,6 +23,7 @@ payment is taken and shipping is started, all coordinated as a distributed trans
 | `inventory-service` | Products, stock reservation and release |
 | `payment-service` | Mock payment and refund |
 | `shipping-service` | Shipment creation and cancellation |
+| `notification-service` | Customer notifications for confirmed and cancelled orders |
 
 Shared modules:
 
@@ -31,9 +32,8 @@ Shared modules:
 | `common-events` | Kafka message contracts: metadata, envelope, header names, topic names |
 | `grpc-contracts` | gRPC `.proto` definitions and generated stubs (inventory `ProductService`) |
 
-Planned: `notification-service`.
-
 Outbox and inbox infrastructure is not shared: each service keeps its own copy in its `messaging` package.
+`notification-service` only consumes events, so it has an inbox but no outbox.
 
 ## Messaging Conventions
 
@@ -74,6 +74,12 @@ Order statuses: `PENDING`, `STOCK_RESERVED`, `PAID`, `CONFIRMED`, `CANCELLING`, 
 
 While compensating, the order is `CANCELLING`; the next compensation step follows from the reply type
 (`PaymentRefunded` → release stock, `StockReleased` → `CANCELLED`).
+
+### Notifications
+
+The orchestrator publishes `OrderConfirmed` and `OrderCancelled` events through the outbox. `notification-service`
+consumes them, stores one row per order and type in the `notification` table and logs the message; no real e-mail is
+sent. `CANCELLATION_FAILED` produces no event, since it needs manual intervention.
 
 ### Timeouts
 
@@ -117,10 +123,10 @@ Defaults from `application.properties`:
 
 | Property | Default | Services |
 |---|---|---|
-| `outbox.publisher.poll-interval` / `batch-size` | `1s` / `100` | all |
-| `outbox.publisher.max-attempts` | `15` | all |
-| `outbox.publisher.retry-initial-delay` / `retry-max-delay` | `1s` / `60s` | all |
-| `outbox.publisher.send-timeout` | `10s` | all |
+| `outbox.publisher.poll-interval` / `batch-size` | `1s` / `100` | all except notification |
+| `outbox.publisher.max-attempts` | `15` | all except notification |
+| `outbox.publisher.retry-initial-delay` / `retry-max-delay` | `1s` / `60s` | all except notification |
+| `outbox.publisher.send-timeout` | `10s` | all except notification |
 | `message.cleanup.interval` / `retention` / `batch-size` | `1m` / `7d` / `1000` | all |
 | `saga.timeout.step-timeout` / `check-interval` / `batch-size` | `60s` / `10s` / `100` | order |
 | `payment.mock.delay` | `5s` | payment |
@@ -164,9 +170,10 @@ docker compose up -d --wait
 | `inventory-db` | `localhost:5434` | |
 | `payment-db` | `localhost:5435` | |
 | `shipping-db` | `localhost:5436` | |
+| `notification-db` | `localhost:5437` | |
 | Keycloak | http://localhost:8180 | Admin console account in `.env` |
 
-If your `.env` predates Keycloak, copy the `KEYCLOAK_*` lines from `.env.example`.
+If your `.env` is older than `.env.example`, copy the missing `NOTIFICATION_DB_*` and `KEYCLOAK_*` lines from it.
 
 Stop with `docker compose down` (data is kept in named volumes); add `-v` to wipe all data.
 
@@ -210,6 +217,7 @@ All services can run at the same time; each has its own HTTP port (override with
 | `inventory-service` | `8082` | `9082` (override with `GRPC_SERVER_PORT`) |
 | `payment-service` | `8083` | |
 | `shipping-service` | `8084` | |
+| `notification-service` | `8085` | |
 
 `api-gateway` has no database and does not read `.env`. Its targets default to the ports above; override them with
 `ORDER_SERVICE_URL` / `INVENTORY_SERVICE_URL`. `api-gateway` and `order-service` accept tokens issued by
@@ -257,9 +265,9 @@ Unit prices and the currency come from inventory (gRPC `ProductService.GetProduc
 An unknown product, insufficient stock or mixed currencies return `422`; an unreachable inventory returns `503`.
 The stock check is a fast pre-check: the saga's stock reservation remains the final decision.
 
-With all four services running, the saga drives the order to `CONFIRMED` (with an `OrderConfirmed` event on
-`order.order-confirmed.event.v1`) or, on failure, through compensation to `CANCELLED` / `CANCELLATION_FAILED`;
-see [Saga](#saga). `GET /orders/{id}` returns whichever status the order is currently in, including `CANCELLING`.
+With the four business services running, the saga drives the order to `CONFIRMED` (with an `OrderConfirmed` event on
+`order.order-confirmed.event.v1`) or, on failure, through compensation to `CANCELLED` (with an `OrderCancelled` event
+on `order.order-cancelled.event.v1`) / `CANCELLATION_FAILED`; see [Saga](#saga). `GET /orders/{id}` returns whichever status the order is currently in, including `CANCELLING`.
 
 ### Inventory Service
 

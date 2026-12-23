@@ -7,6 +7,7 @@ import io.github.alitalhacoban.orderfulfillment.common.events.command.ProcessPay
 import io.github.alitalhacoban.orderfulfillment.common.events.command.RefundPaymentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReleaseStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveStockCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderCancelled;
 import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderConfirmed;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentCompleted;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentFailed;
@@ -172,7 +173,7 @@ class OrderSagaIntegrationTest {
 
         assertThat(outboxOf(orderId))
                 .extracting(OutboxMessage::getTopic)
-                .containsExactly(Topics.INVENTORY_RESERVE_STOCK_COMMAND);
+                .containsExactly(Topics.INVENTORY_RESERVE_STOCK_COMMAND, Topics.ORDER_ORDER_CANCELLED_EVENT);
         assertThat(historyRepository.findByOrderIdOrderByOccurredAt(orderId))
                 .extracting(OrderStatusHistory::getFromStatus, OrderStatusHistory::getToStatus,
                         OrderStatusHistory::getReason)
@@ -201,7 +202,8 @@ class OrderSagaIntegrationTest {
                 .containsExactly(
                         tuple(Topics.INVENTORY_RESERVE_STOCK_COMMAND, ReserveStockCommand.EVENT_TYPE),
                         tuple(Topics.PAYMENT_PROCESS_PAYMENT_COMMAND, ProcessPaymentCommand.EVENT_TYPE),
-                        tuple(Topics.INVENTORY_RELEASE_STOCK_COMMAND, ReleaseStockCommand.EVENT_TYPE));
+                        tuple(Topics.INVENTORY_RELEASE_STOCK_COMMAND, ReleaseStockCommand.EVENT_TYPE),
+                        tuple(Topics.ORDER_ORDER_CANCELLED_EVENT, OrderCancelled.EVENT_TYPE));
         assertThat(messages.get(2).getCorrelationId()).isEqualTo(orderId);
         assertThat(jsonMapper.readValue(messages.get(2).getPayload(), ReleaseStockCommand.class))
                 .isEqualTo(new ReleaseStockCommand(orderId));
@@ -238,7 +240,8 @@ class OrderSagaIntegrationTest {
                         tuple(Topics.PAYMENT_PROCESS_PAYMENT_COMMAND, ProcessPaymentCommand.EVENT_TYPE),
                         tuple(Topics.SHIPPING_CREATE_SHIPMENT_COMMAND, CreateShipmentCommand.EVENT_TYPE),
                         tuple(Topics.PAYMENT_REFUND_PAYMENT_COMMAND, RefundPaymentCommand.EVENT_TYPE),
-                        tuple(Topics.INVENTORY_RELEASE_STOCK_COMMAND, ReleaseStockCommand.EVENT_TYPE));
+                        tuple(Topics.INVENTORY_RELEASE_STOCK_COMMAND, ReleaseStockCommand.EVENT_TYPE),
+                        tuple(Topics.ORDER_ORDER_CANCELLED_EVENT, OrderCancelled.EVENT_TYPE));
         assertThat(jsonMapper.readValue(messages.get(3).getPayload(), RefundPaymentCommand.class))
                 .isEqualTo(new RefundPaymentCommand(orderId));
         assertThat(historyRepository.findByOrderIdOrderByOccurredAt(orderId))

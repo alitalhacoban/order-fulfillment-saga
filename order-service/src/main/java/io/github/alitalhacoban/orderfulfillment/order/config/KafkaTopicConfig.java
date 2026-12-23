@@ -72,6 +72,14 @@ public class KafkaTopicConfig {
     }
 
     @Bean
+    NewTopic orderCancelledEventTopic() {
+        return TopicBuilder.name(Topics.ORDER_ORDER_CANCELLED_EVENT)
+                .partitions(PARTITIONS)
+                .replicas(REPLICAS)
+                .build();
+    }
+
+    @Bean
     KafkaAdmin.NewTopics deadLetterTopics() {
         return new KafkaAdmin.NewTopics(Stream.of(
                         Topics.INVENTORY_STOCK_RESERVED_REPLY,

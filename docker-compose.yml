@@ -116,6 +116,17 @@ services:
     volumes:
       - shipping-db-data:/var/lib/postgresql/data
 
+  notification-db:
+    <<: *postgres
+    ports:
+      - "5437:5432"
+    environment:
+      POSTGRES_DB: ${NOTIFICATION_DB_NAME}
+      POSTGRES_USER: ${NOTIFICATION_DB_USER}
+      POSTGRES_PASSWORD: ${NOTIFICATION_DB_PASSWORD}
+    volumes:
+      - notification-db-data:/var/lib/postgresql/data
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.4
     command: ["start-dev", "--import-realm"]
@@ -147,3 +158,4 @@ volumes:
   inventory-db-data:
   payment-db-data:
   shipping-db-data:
+  notification-db-data:

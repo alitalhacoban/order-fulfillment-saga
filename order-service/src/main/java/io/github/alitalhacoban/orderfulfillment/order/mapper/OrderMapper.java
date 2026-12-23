@@ -6,6 +6,7 @@ import io.github.alitalhacoban.orderfulfillment.common.events.command.ProcessPay
 import io.github.alitalhacoban.orderfulfillment.common.events.command.RefundPaymentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReleaseStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveStockCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderCancelled;
 import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderConfirmed;
 import io.github.alitalhacoban.orderfulfillment.order.dto.CreateOrderRequest;
 import io.github.alitalhacoban.orderfulfillment.order.dto.OrderItemRequest;
@@ -80,6 +81,10 @@ public class OrderMapper {
 
     public OrderConfirmed toOrderConfirmed(Order order) {
         return new OrderConfirmed(order.getId(), order.getCustomerId(), order.getTrackingNumber());
+    }
+
+    public OrderCancelled toOrderCancelled(Order order) {
+        return new OrderCancelled(order.getId(), order.getCustomerId());
     }
 
     private OrderItemResponse toItemResponse(OrderItem item) {

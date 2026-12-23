@@ -9,6 +9,7 @@ import io.github.alitalhacoban.orderfulfillment.common.events.command.ProcessPay
 import io.github.alitalhacoban.orderfulfillment.common.events.command.RefundPaymentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReleaseStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveStockCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderCancelled;
 import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderConfirmed;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentCompleted;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentFailed;
@@ -114,7 +115,7 @@ public class OrderSagaOrchestrator {
         StockReservationFailed reply = envelope.payload();
         String reason = requireReason(envelope, reply.reason());
         findOrderInStatus(envelope, reply.orderId(), OrderStatus.PENDING).ifPresent(order ->
-                orderStateMachine.transition(order, OrderStatus.CANCELLED, reason));
+                cancel(order, reason, envelope.metadata().correlationId()));
     }
 
     @Transactional
@@ -160,7 +161,7 @@ public class OrderSagaOrchestrator {
     @Transactional
     public void onStockReleased(MessageEnvelope<StockReleased> envelope) {
         findOrderInStatus(envelope, envelope.payload().orderId(), OrderStatus.CANCELLING).ifPresent(order ->
-                orderStateMachine.transition(order, OrderStatus.CANCELLED, null));
+                cancel(order, null, envelope.metadata().correlationId()));
     }
 
     @Transactional
@@ -175,6 +176,12 @@ public class OrderSagaOrchestrator {
         }
         orderStateMachine.transition(order, OrderStatus.CANCELLING, TIMEOUT_REASON);
         log.warn("Order {} timed out in status {}, compensation started", order.getId(), timedOutStatus);
+    }
+
+    private void cancel(Order order, String reason, UUID correlationId) {
+        orderStateMachine.transition(order, OrderStatus.CANCELLED, reason);
+        send(order.getId(), correlationId, Topics.ORDER_ORDER_CANCELLED_EVENT,
+                OrderCancelled.EVENT_TYPE, orderMapper.toOrderCancelled(order));
     }
 
     private boolean isCancelled(Order order) {

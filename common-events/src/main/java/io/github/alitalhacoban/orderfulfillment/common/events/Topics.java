@@ -21,6 +21,7 @@ public final class Topics {
     public static final String SHIPPING_SHIPMENT_CANCELLED_REPLY = "shipping.shipment-cancelled.reply.v1";
 
     public static final String ORDER_ORDER_CONFIRMED_EVENT = "order.order-confirmed.event.v1";
+    public static final String ORDER_ORDER_CANCELLED_EVENT = "order.order-cancelled.event.v1";
 
     private Topics() {
     }

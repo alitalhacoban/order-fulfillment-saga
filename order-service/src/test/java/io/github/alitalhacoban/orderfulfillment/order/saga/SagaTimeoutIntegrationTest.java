@@ -6,6 +6,7 @@ import io.github.alitalhacoban.orderfulfillment.common.events.command.CancelShip
 import io.github.alitalhacoban.orderfulfillment.common.events.command.RefundPaymentCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReleaseStockCommand;
 import io.github.alitalhacoban.orderfulfillment.common.events.command.ReserveStockCommand;
+import io.github.alitalhacoban.orderfulfillment.common.events.event.OrderCancelled;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.PaymentRefunded;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.ShipmentCancelled;
 import io.github.alitalhacoban.orderfulfillment.common.events.reply.StockReleased;
@@ -150,7 +151,8 @@ class SagaTimeoutIntegrationTest {
                         tuple(Topics.INVENTORY_RESERVE_STOCK_COMMAND, ReserveStockCommand.EVENT_TYPE),
                         tuple(Topics.SHIPPING_CANCEL_SHIPMENT_COMMAND, CancelShipmentCommand.EVENT_TYPE),
                         tuple(Topics.PAYMENT_REFUND_PAYMENT_COMMAND, RefundPaymentCommand.EVENT_TYPE),
-                        tuple(Topics.INVENTORY_RELEASE_STOCK_COMMAND, ReleaseStockCommand.EVENT_TYPE));
+                        tuple(Topics.INVENTORY_RELEASE_STOCK_COMMAND, ReleaseStockCommand.EVENT_TYPE),
+                        tuple(Topics.ORDER_ORDER_CANCELLED_EVENT, OrderCancelled.EVENT_TYPE));
     }
 
     @Test
