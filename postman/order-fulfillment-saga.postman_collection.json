@@ -416,6 +416,419 @@
           }
         }
       ]
+    },
+    {
+      "name": "Demo Scenarios",
+      "description": "End-to-end saga scenarios. Run Get Token first, then run this folder with the Collection Runner or send each pair of requests in order. All six applications must be running.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{accessToken}}",
+            "type": "string"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.request.method === 'GET') {",
+              "    const finalStatuses = ['CONFIRMED', 'CANCELLED', 'CANCELLATION_FAILED'];",
+              "    const deadline = Date.now() + 30000;",
+              "    const request = {",
+              "        url: pm.environment.get('gatewayUrl') + '/orders/' + pm.environment.get('orderId'),",
+              "        method: 'GET',",
+              "        header: { Authorization: 'Bearer ' + pm.environment.get('accessToken') }",
+              "    };",
+              "    const poll = function () {",
+              "        pm.sendRequest(request, function (error, response) {",
+              "            const waiting = !error && response.code === 200 && !finalStatuses.includes(response.json().status);",
+              "            if (waiting && Date.now() < deadline) {",
+              "                setTimeout(poll, 500);",
+              "            }",
+              "        });",
+              "    };",
+              "    poll();",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.request.method === 'POST') {",
+              "    pm.environment.unset('orderId');",
+              "    pm.test('status is 201 Created', function () {",
+              "        pm.response.to.have.status(201);",
+              "    });",
+              "    pm.environment.set('orderId', pm.response.json().id);",
+              "} else {",
+              "    pm.test('status is 200 OK', function () {",
+              "        pm.response.to.have.status(200);",
+              "    });",
+              "}"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "1. Happy path - CONFIRMED",
+          "item": [
+            {
+              "name": "Create Order - happy path",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"22222222-2222-2222-2222-222222222222\",\n      \"quantity\": 1\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{gatewayUrl}}/orders",
+                  "host": [
+                    "{{gatewayUrl}}"
+                  ],
+                  "path": [
+                    "orders"
+                  ]
+                },
+                "description": "1 x keyboard. Every step succeeds."
+              }
+            },
+            {
+              "name": "Final Status - happy path",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('order ends as CONFIRMED', function () {",
+                      "    pm.expect(pm.response.json().status).to.eql('CONFIRMED');",
+                      "});",
+                      "pm.test('order has a tracking number', function () {",
+                      "    pm.expect(pm.response.json().trackingNumber).to.match(/^SHP-[0-9A-F]{12}$/);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{gatewayUrl}}/orders/{{orderId}}",
+                  "host": [
+                    "{{gatewayUrl}}"
+                  ],
+                  "path": [
+                    "orders",
+                    "{{orderId}}"
+                  ]
+                },
+                "description": "Waits up to 30 seconds for a final status, then returns the order. Stock is reserved, the payment is approved and the shipment is created."
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Delayed payment - CONFIRMED",
+          "item": [
+            {
+              "name": "Create Order - delayed payment",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"88888888-8888-8888-8888-888888888888\",\n      \"quantity\": 1\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{gatewayUrl}}/orders",
+                  "host": [
+                    "{{gatewayUrl}}"
+                  ],
+                  "path": [
+                    "orders"
+                  ]
+                },
+                "description": "1 x adapter, total 7.02. The mock provider answers totals ending in .02 after a delay (5s)."
+              }
+            },
+            {
+              "name": "Final Status - delayed payment",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('order ends as CONFIRMED', function () {",
+                      "    pm.expect(pm.response.json().status).to.eql('CONFIRMED');",
+                      "});",
+                      "pm.test('order has a tracking number', function () {",
+                      "    pm.expect(pm.response.json().trackingNumber).to.match(/^SHP-[0-9A-F]{12}$/);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{gatewayUrl}}/orders/{{orderId}}",
+                  "host": [
+                    "{{gatewayUrl}}"
+                  ],
+                  "path": [
+                    "orders",
+                    "{{orderId}}"
+                  ]
+                },
+                "description": "Waits up to 30 seconds for a final status, then returns the order. The payment step takes about 5 seconds."
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Payment declined - CANCELLED",
+          "item": [
+            {
+              "name": "Create Order - payment declined",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"77777777-7777-7777-7777-777777777777\",\n      \"quantity\": 1\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{gatewayUrl}}/orders",
+                  "host": [
+                    "{{gatewayUrl}}"
+                  ],
+                  "path": [
+                    "orders"
+                  ]
+                },
+                "description": "1 x USB cable, total 3.01. The mock provider declines totals ending in .01."
+              }
+            },
+            {
+              "name": "Final Status - payment declined",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('order ends as CANCELLED', function () {",
+                      "    pm.expect(pm.response.json().status).to.eql('CANCELLED');",
+                      "});",
+                      "pm.test('order has no tracking number', function () {",
+                      "    pm.expect(pm.response.json()).to.not.have.property('trackingNumber');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{gatewayUrl}}/orders/{{orderId}}",
+                  "host": [
+                    "{{gatewayUrl}}"
+                  ],
+                  "path": [
+                    "orders",
+                    "{{orderId}}"
+                  ]
+                },
+                "description": "Waits up to 30 seconds for a final status, then returns the order. PaymentFailed leads to ReleaseStock."
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Shipment failed - CANCELLED",
+          "item": [
+            {
+              "name": "Create Order - shipment failed",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"22222222-2222-2222-2222-222222222222\",\n      \"quantity\": 11\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{gatewayUrl}}/orders",
+                  "host": [
+                    "{{gatewayUrl}}"
+                  ],
+                  "path": [
+                    "orders"
+                  ]
+                },
+                "description": "11 x keyboard, over the shipping limit of 10 items."
+              }
+            },
+            {
+              "name": "Final Status - shipment failed",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('order ends as CANCELLED', function () {",
+                      "    pm.expect(pm.response.json().status).to.eql('CANCELLED');",
+                      "});",
+                      "pm.test('order has no tracking number', function () {",
+                      "    pm.expect(pm.response.json()).to.not.have.property('trackingNumber');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{gatewayUrl}}/orders/{{orderId}}",
+                  "host": [
+                    "{{gatewayUrl}}"
+                  ],
+                  "path": [
+                    "orders",
+                    "{{orderId}}"
+                  ]
+                },
+                "description": "Waits up to 30 seconds for a final status, then returns the order. ShipmentFailed leads to RefundPayment, then ReleaseStock."
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Refund failed - CANCELLATION_FAILED",
+          "item": [
+            {
+              "name": "Create Order - refund failed",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"99999999-9999-9999-9999-999999999999\",\n      \"quantity\": 1\n    },\n    {\n      \"productId\": \"22222222-2222-2222-2222-222222222222\",\n      \"quantity\": 10\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{gatewayUrl}}/orders",
+                  "host": [
+                    "{{gatewayUrl}}"
+                  ],
+                  "path": [
+                    "orders"
+                  ]
+                },
+                "description": "1 x charger + 10 x keyboard, total 120.03. The shipment exceeds 10 items and the mock provider declines refunds of totals ending in .03. The stock stays reserved, so each run uses up 10 keyboards and 1 charger."
+              }
+            },
+            {
+              "name": "Final Status - refund failed",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('order ends as CANCELLATION_FAILED', function () {",
+                      "    pm.expect(pm.response.json().status).to.eql('CANCELLATION_FAILED');",
+                      "});",
+                      "pm.test('order has no tracking number', function () {",
+                      "    pm.expect(pm.response.json()).to.not.have.property('trackingNumber');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{gatewayUrl}}/orders/{{orderId}}",
+                  "host": [
+                    "{{gatewayUrl}}"
+                  ],
+                  "path": [
+                    "orders",
+                    "{{orderId}}"
+                  ]
+                },
+                "description": "Waits up to 30 seconds for a final status, then returns the order. ShipmentFailed leads to RefundPayment, which fails. Compensation stops and the stock stays reserved."
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }

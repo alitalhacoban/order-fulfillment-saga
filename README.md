@@ -4,17 +4,40 @@ An order fulfillment system built with microservices. A user places an order, st
 payment is taken and shipping is started, all coordinated as a distributed transaction with the
 **Saga Orchestration** pattern.
 
-> **Status: work in progress.** Done: the four business services, the saga orchestrator with compensation
-> and timeouts, transactional outbox and inbox, Kafka retry with dead letter topics, the gRPC price/stock
-> lookup, `api-gateway` routing, JWT security with Keycloak, and `notification-service`. Planned: architecture diagram.
-
 ## Goals
 
 - Saga orchestration with compensation flows
 - Reliable messaging with the **Transactional Outbox** and **Inbox (idempotent consumer)** patterns
 - Event-driven communication over Kafka, synchronous queries over gRPC
 
-## Services
+## Architecture
+
+```mermaid
+flowchart LR
+    client([Client]) -->|HTTP + JWT| gateway[api-gateway]
+    client -->|get token| keycloak[Keycloak]
+    gateway -->|HTTP| order["order-service<br/>(saga orchestrator)"]
+    gateway -->|HTTP| inventory[inventory-service]
+    order -->|gRPC: price and stock| inventory
+
+    order <-.->|commands / replies / events| kafka{{Kafka}}
+    kafka <-.->|commands / replies| inventory
+    kafka <-.->|commands / replies| payment[payment-service]
+    kafka <-.->|commands / replies| shipping[shipping-service]
+    kafka -.->|events| notification[notification-service]
+
+    order --- orderDb[(order-db)]
+    inventory --- inventoryDb[(inventory-db)]
+    payment --- paymentDb[(payment-db)]
+    shipping --- shippingDb[(shipping-db)]
+    notification --- notificationDb[(notification-db)]
+```
+
+Solid arrows are synchronous calls, dotted arrows are Kafka messages. Every service owns its database and never reads
+another one's. State changes go through Kafka only; gRPC is used for a read before the order is created. The gateway
+and `order-service` validate tokens with Keycloak's signing keys.
+
+### Services
 
 | Service | Responsibility |
 |---|---|
@@ -52,16 +75,50 @@ The orchestrator lives in `order-service` (`saga` package). It is stateless: the
 `status`, and every transition is also recorded in `order_status_history` (with a reason for cancellations).
 Commands are written to the outbox in the same transaction as the status change.
 
-```
-POST /orders
-  → PENDING          → ReserveStockCommand   → inventory
-  ← StockReserved    → STOCK_RESERVED        → ProcessPaymentCommand → payment
-  ← PaymentCompleted → PAID                  → CreateShipmentCommand → shipping
-  ← ShipmentCreated  → CONFIRMED             + OrderConfirmed event
+```mermaid
+sequenceDiagram
+    actor Client
+    participant O as order-service
+    participant I as inventory-service
+    participant P as payment-service
+    participant S as shipping-service
+    participant N as notification-service
+
+    Client->>O: POST /orders
+    O->>I: GetProducts (gRPC)
+    I-->>O: prices, available stock
+    O-->>Client: 201 Created (PENDING)
+    O-)I: ReserveStockCommand
+    I-)O: StockReserved
+    Note over O: STOCK_RESERVED
+    O-)P: ProcessPaymentCommand
+    P-)O: PaymentCompleted
+    Note over O: PAID
+    O-)S: CreateShipmentCommand
+    S-)O: ShipmentCreated
+    Note over O: CONFIRMED
+    O-)N: OrderConfirmed
 ```
 
-Order statuses: `PENDING`, `STOCK_RESERVED`, `PAID`, `CONFIRMED`, `CANCELLING`, `CANCELLED`,
-`CANCELLATION_FAILED`. `CONFIRMED`, `CANCELLED` and `CANCELLATION_FAILED` are final.
+The gateway and Kafka are left out for brevity: every message after the `201` goes through the sender's outbox, a Kafka
+topic and the receiver's inbox.
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> STOCK_RESERVED: StockReserved
+    STOCK_RESERVED --> PAID: PaymentCompleted
+    PAID --> CONFIRMED: ShipmentCreated
+    PENDING --> CANCELLED: StockReservationFailed
+    PENDING --> CANCELLING: timeout
+    STOCK_RESERVED --> CANCELLING: PaymentFailed or timeout
+    PAID --> CANCELLING: ShipmentFailed or timeout
+    CANCELLING --> CANCELLED: StockReleased
+    CANCELLING --> CANCELLATION_FAILED: PaymentRefundFailed
+    CONFIRMED --> [*]
+    CANCELLED --> [*]
+    CANCELLATION_FAILED --> [*]
+```
 
 ### Compensation
 
@@ -138,29 +195,70 @@ Java 21, Spring Boot 4.1, Maven (multi-module), PostgreSQL (database per service
 Spring Data JPA, Apache Kafka (KRaft), Spring gRPC, Spring Cloud Gateway (WebMVC, Spring Cloud 2025.1), JUnit 5,
 Mockito, Testcontainers, Keycloak, Docker Compose.
 
-## Prerequisites
-
-- JDK 21
-- Docker (required by the Testcontainers-based tests)
-
-## Build
-
-```bash
-./mvnw clean verify
-```
-
-## Architecture
-
-_TBD (step 11.1)._
-
 ## Running Locally
 
-Start the local infrastructure with Docker Compose:
+Prerequisites: JDK 21 and Docker. Run all commands from the repository root.
+
+**1. Start the infrastructure**
 
 ```bash
 cp .env.example .env        # first run only; .env is git-ignored
 docker compose up -d --wait
 ```
+
+**2. Build**
+
+```bash
+./mvnw package -DskipTests
+```
+
+`./mvnw clean verify` also runs all tests; they start their own containers with Testcontainers.
+
+**3. Start the applications**, each in its own terminal (or run the `*Application` classes from the IDE):
+
+```bash
+java -jar inventory-service/target/inventory-service-0.0.1-SNAPSHOT.jar
+java -jar order-service/target/order-service-0.0.1-SNAPSHOT.jar
+java -jar payment-service/target/payment-service-0.0.1-SNAPSHOT.jar
+java -jar shipping-service/target/shipping-service-0.0.1-SNAPSHOT.jar
+java -jar notification-service/target/notification-service-0.0.1-SNAPSHOT.jar
+java -jar api-gateway/target/api-gateway-0.0.1-SNAPSHOT.jar
+```
+
+**4. Get an access token** (valid for 5 minutes)
+
+```bash
+set -a; . ./.env; set +a
+TOKEN=$(curl -s http://localhost:8180/realms/order-fulfillment/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=postman -d username=customer --data-urlencode "password=$KEYCLOAK_DEMO_PASSWORD" \
+  | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
+```
+
+**5. Create an order and follow it**
+
+```bash
+ORDER_ID=$(curl -s -X POST http://localhost:8080/orders \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
+  "items": [{"productId": "22222222-2222-2222-2222-222222222222", "quantity": 2}]
+}' | sed -E 's/^\{"id":"([^"]+)".*/\1/')
+
+curl -s http://localhost:8080/orders/$ORDER_ID -H "Authorization: Bearer $TOKEN"
+```
+
+Repeat the second request: within a few seconds the status becomes `CONFIRMED` and a `trackingNumber` appears.
+
+**6. See the notification**
+
+```bash
+docker compose exec notification-db psql -U "$NOTIFICATION_DB_USER" -d "$NOTIFICATION_DB_NAME" \
+  -c "SELECT order_id, type, message FROM notification ORDER BY created_at DESC LIMIT 5"
+```
+
+Continue with the [demo scenarios](#demo-scenarios) to see the compensation flows.
+
+**7. Stop:** end the applications with `Ctrl+C`, then run `docker compose down`. Data is kept in named volumes.
+
+### Infrastructure
 
 | Component | Address (from host) | Notes |
 |---|---|---|
@@ -175,22 +273,20 @@ docker compose up -d --wait
 
 If your `.env` is older than `.env.example`, copy the missing `NOTIFICATION_DB_*` and `KEYCLOAK_*` lines from it.
 
-Stop with `docker compose down` (data is kept in named volumes); add `-v` to wipe all data.
+To start from scratch, for example when the demo products are out of stock, stop the applications, wipe **all** local
+data and start again from step 1:
+
+```bash
+docker compose down -v
+```
 
 ### Keycloak
 
 The `order-fulfillment` realm is imported from `keycloak/order-fulfillment-realm.json` with a `postman` client and a
 demo user `customer` (password: `KEYCLOAK_DEMO_PASSWORD` in `.env`). The user's id, and so the token's `sub`, equals
-the `customerId` of the orders they create. Tokens expire after 5 minutes.
+the `customerId` of the orders they create.
 
-```bash
-set -a; . ./.env; set +a
-TOKEN=$(curl -s http://localhost:8180/realms/order-fulfillment/protocol/openid-connect/token \
-  -d grant_type=password -d client_id=postman -d username=customer --data-urlencode "password=$KEYCLOAK_DEMO_PASSWORD" \
-  | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
-```
-
-The password grant is only meant for this local client. Keycloak has no volume: the realm file is the source of
+The password grant used in [step 4](#running-locally) is only meant for this local client. Keycloak has no volume: the realm file is the source of
 truth, and changes made in the admin console are lost when the container is recreated. Apply changes to the realm
 file or the passwords with:
 
@@ -198,17 +294,11 @@ file or the passwords with:
 docker compose up -d --force-recreate --wait keycloak
 ```
 
-### Running a Service
+### Ports and Configuration
 
 Each service reads its database credentials from the root `.env` file
-(`spring.config.import=optional:file:.env[.properties]`), so no extra IDE setup is needed once the
-infrastructure is up:
-
-```bash
-./mvnw -pl order-service spring-boot:run
-```
-
-All services can run at the same time; each has its own HTTP port (override with `SERVER_PORT`):
+(`spring.config.import=optional:file:.env[.properties]`), so no extra IDE setup is needed. Each has its own HTTP port
+(override with `SERVER_PORT`):
 
 | Service | HTTP port | gRPC port |
 |---|---|---|
@@ -238,7 +328,7 @@ Clients use the gateway at `http://localhost:8080`:
 | `/orders/**` | `order-service` | Access token required |
 | `/products/**` | `inventory-service` | `GET` is public |
 
-Send the token as `Authorization: Bearer <token>` (see [Keycloak](#keycloak)). A missing or invalid token returns
+Send the token as `Authorization: Bearer <token>` (see [step 4](#running-locally)). A missing or invalid token returns
 `401`; `503` means the signing keys could not be loaded from Keycloak. Both the gateway and `order-service`
 validate the token, so calling port `8081` directly needs one as well. The other services do not check tokens.
 
@@ -254,18 +344,11 @@ order; after a `504` the order may already have been created.
 | `POST` | `/orders` | Creates a `PENDING` order for the token's owner (`sub`) and starts the saga (`ReserveStockCommand` via the outbox). Returns `201` with a `Location` header |
 | `GET` | `/orders/{id}` | Returns the order with its items and status; `trackingNumber` is present once the order is `CONFIRMED`. Another customer's order returns `404` |
 
-```bash
-curl -i -X POST http://localhost:8080/orders \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
-  "items": [{"productId": "22222222-2222-2222-2222-222222222222", "quantity": 2}]
-}'
-```
-
 Unit prices and the currency come from inventory (gRPC `ProductService.GetProducts`), not from the request.
 An unknown product, insufficient stock or mixed currencies return `422`; an unreachable inventory returns `503`.
 The stock check is a fast pre-check: the saga's stock reservation remains the final decision.
 
-With the four business services running, the saga drives the order to `CONFIRMED` (with an `OrderConfirmed` event on
+With all applications running, the saga drives the order to `CONFIRMED` (with an `OrderConfirmed` event on
 `order.order-confirmed.event.v1`) or, on failure, through compensation to `CANCELLED` (with an `OrderCancelled` event
 on `order.order-cancelled.event.v1`) / `CANCELLATION_FAILED`; see [Saga](#saga). `GET /orders/{id}` returns whichever status the order is currently in, including `CANCELLING`.
 
@@ -279,19 +362,8 @@ on `order.order-cancelled.event.v1`) / `CANCELLATION_FAILED`; see [Saga](#saga).
 curl -i 'http://localhost:8080/products?page=0&size=20&sort=sku'
 ```
 
-The database is seeded with sample products (EUR). Their ids are fixed, so the order example above
-(`22222222-…`, `33333333-…`) refers to real products; `SKU-WEBCAM` (`66666666-…`) has no stock.
-
-Three demo products trigger the mock payment provider, which reacts to the cents of the order total:
-
-| Product | Price | Example order | Outcome |
-|---|---|---|---|
-| `SKU-USB-CABLE` (`77777777-…`) | `3.01` | 1 × cable (total `3.01`) | payment declined → `ReleaseStock` → `CANCELLED` |
-| `SKU-ADAPTER` (`88888888-…`) | `7.02` | 1 × adapter (total `7.02`) | payment approved after a delay → `CONFIRMED` |
-| `SKU-CHARGER` (`99999999-…`) | `15.03` | 1 × charger + 10 × keyboard (11 items, total `120.03`) | shipment fails (over 10 items) → refund fails → `CANCELLATION_FAILED` |
-
-An order of more than 10 items without a demo product (e.g. 11 × keyboard) shows the full
-`ShipmentFailed → RefundPayment → ReleaseStock → CANCELLED` compensation.
+The database is seeded with sample products (EUR). Their ids are fixed, so the order examples
+(`22222222-…`, `33333333-…`) refer to real products; `SKU-WEBCAM` (`66666666-…`) has no stock.
 
 The same lookup is served over gRPC on port `9082` (server reflection is enabled):
 
@@ -303,14 +375,43 @@ grpcurl -plaintext -d '{"product_ids": ["22222222-2222-2222-2222-222222222222"]}
 Errors are returned as RFC 7807 `application/problem+json`; validation errors list the failing fields in `errors`.
 An unknown `sort` property returns `400`.
 
-### Postman
+## Postman
 
 Import `postman/order-fulfillment-saga.postman_collection.json` and `postman/local.postman_environment.json`,
 then select the `order-fulfillment-saga (local)` environment. All API requests go through the gateway (`gatewayUrl`).
 **Get Token** stores a Keycloak access token in `accessToken`; set the `password` variable to
 `KEYCLOAK_DEMO_PASSWORD` first and run it again when the token expires. The Order Service requests use that token;
 **Create Order - missing token** shows the `401`.
-**Create Order** stores the new id in `orderId`
-for **Get Order**. **Create Order - insufficient stock** shows the `422` stock pre-check and
+**Create Order** stores the new id in `orderId` for **Get Order**. **Create Order - insufficient stock** shows the `422` stock pre-check and
 **Create Order - validation error** a `400` with field errors. **List Products** shows the seeded products and their
 stock; **List Products - invalid sort** shows the `400` for an unknown sort property.
+
+## Demo Scenarios
+
+The **Demo Scenarios** folder of the Postman collection runs these orders end to end. Run **Get Token** first, then run
+the folder with the Collection Runner, or send each pair of requests in order. **Final Status** waits up to 30 seconds
+until the saga has finished.
+
+| Scenario | Order | Flow | Final status | Notification |
+|---|---|---|---|---|
+| Happy path | 1 × keyboard | stock → payment → shipment | `CONFIRMED` | `ORDER_CONFIRMED` |
+| Delayed payment | 1 × adapter (total `7.02`) | payment approved after 5 seconds | `CONFIRMED` | `ORDER_CONFIRMED` |
+| Payment declined | 1 × USB cable (total `3.01`) | `PaymentFailed` → release stock | `CANCELLED` | `ORDER_CANCELLED` |
+| Shipment failed | 11 × keyboard | `ShipmentFailed` → refund → release stock | `CANCELLED` | `ORDER_CANCELLED` |
+| Refund failed | 1 × charger + 10 × keyboard (total `120.03`) | `ShipmentFailed` → `PaymentRefundFailed` | `CANCELLATION_FAILED` | none |
+
+The mock payment provider reacts to the cents of the order total: `.01` is declined, `.02` is approved after a delay and
+`.03` is approved but cannot be refunded. A shipment fails when the order has more than 10 items.
+
+The refund scenario leaves its stock reserved, so every run uses up 10 keyboards and 1 charger. When `POST /orders`
+starts returning `422`, [reset the local data](#infrastructure).
+
+### Saga timeout
+
+This one needs a service to be down, so it is a manual scenario:
+
+1. Stop `payment-service`.
+2. Create an order (**Create Order**). It stays in `STOCK_RESERVED`, waiting for the payment reply.
+3. After 60–70 seconds **Get Order** returns `CANCELLING`: the timeout checker has started the compensation.
+4. Start `payment-service` again. It processes the waiting commands, the stock is released and the order becomes
+   `CANCELLED`.
