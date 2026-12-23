@@ -36,19 +36,19 @@ public class OrderService {
     private final Clock clock;
 
     @Transactional
-    public OrderResponse createOrder(CreateOrderRequest request) {
+    public OrderResponse createOrder(UUID customerId, CreateOrderRequest request) {
         Set<UUID> productIds = uniqueProductIds(request);
         Map<UUID, InventoryProduct> products = inventoryClient.getProducts(productIds);
         rejectUnfulfillableItems(request, products);
-        Order order = orderRepository.save(orderMapper.toEntity(request, products, Instant.now(clock)));
+        Order order = orderRepository.save(orderMapper.toEntity(customerId, request, products, Instant.now(clock)));
         orderSagaOrchestrator.start(order);
         log.info("Order {} created with {} item(s)", order.getId(), order.getItems().size());
         return orderMapper.toResponse(order);
     }
 
     @Transactional(readOnly = true)
-    public OrderResponse getOrder(UUID orderId) {
-        return orderRepository.findWithItemsById(orderId)
+    public OrderResponse getOrder(UUID customerId, UUID orderId) {
+        return orderRepository.findWithItemsByIdAndCustomerId(orderId, customerId)
                 .map(orderMapper::toResponse)
                 .orElseThrow(() -> new OrderNotFoundException(orderId));
     }

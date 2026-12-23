@@ -70,7 +70,7 @@
                 "token"
               ]
             },
-            "description": "Requests an access token for the demo customer from Keycloak and stores it in the accessToken environment variable. Set the password environment variable to KEYCLOAK_DEMO_PASSWORD from .env first. The services do not check the token yet."
+            "description": "Requests an access token for the demo customer from Keycloak and stores it in the accessToken environment variable. Set the password environment variable to KEYCLOAK_DEMO_PASSWORD from .env first. The Order Service requests send it as a bearer token; it expires after 5 minutes."
           }
         }
       ]
@@ -91,6 +91,9 @@
                   "});",
                   "pm.test('Location header points to the order', function () {",
                   "    pm.expect(pm.response.headers.get('Location')).to.eql(pm.environment.get('gatewayUrl') + '/orders/' + pm.response.json().id);",
+                  "});",
+                  "pm.test('order belongs to the token owner', function () {",
+                  "    pm.expect(pm.response.json().customerId).to.eql(pm.environment.get('customerId'));",
                   "});",
                   "pm.test('order is PENDING', function () {",
                   "    pm.expect(pm.response.json().status).to.eql('PENDING');",
@@ -114,7 +117,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"items\": [\n    {\n      \"productId\": \"22222222-2222-2222-2222-222222222222\",\n      \"quantity\": 2\n    },\n    {\n      \"productId\": \"33333333-3333-3333-3333-333333333333\",\n      \"quantity\": 1\n    }\n  ]\n}",
+              "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"22222222-2222-2222-2222-222222222222\",\n      \"quantity\": 2\n    },\n    {\n      \"productId\": \"33333333-3333-3333-3333-333333333333\",\n      \"quantity\": 1\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -130,7 +133,7 @@
                 "orders"
               ]
             },
-            "description": "Looks up unit prices, currency and stock from inventory over gRPC, creates a PENDING order and writes a ReserveStockCommand to the outbox in the same transaction. Returns 422 for unknown products or insufficient stock and 503 when inventory is unreachable. Stores the new order id in the orderId environment variable."
+            "description": "Requires an access token (run Get Token first); the order belongs to the token owner. Looks up unit prices, currency and stock from inventory over gRPC, creates a PENDING order and writes a ReserveStockCommand to the outbox in the same transaction. Returns 422 for unknown products or insufficient stock and 503 when inventory is unreachable. Stores the new order id in the orderId environment variable."
           }
         },
         {
@@ -159,7 +162,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"items\": [\n    {\n      \"productId\": \"66666666-6666-6666-6666-666666666666\",\n      \"quantity\": 1\n    }\n  ]\n}",
+              "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"66666666-6666-6666-6666-666666666666\",\n      \"quantity\": 1\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -224,6 +227,54 @@
           }
         },
         {
+          "name": "Create Order - missing token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "    pm.expect(pm.response.json().title).to.eql('Unauthorized');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"22222222-2222-2222-2222-222222222222\",\n      \"quantity\": 2\n    },\n    {\n      \"productId\": \"33333333-3333-3333-3333-333333333333\",\n      \"quantity\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/orders",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "description": "Without an access token the gateway returns 401 application/problem+json with a WWW-Authenticate header.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
           "name": "Get Order",
           "event": [
             {
@@ -260,10 +311,20 @@
                 "{{orderId}}"
               ]
             },
-            "description": "Returns the order with its items, or 404 application/problem+json when it does not exist. With all services running the saga moves the order PENDING -> STOCK_RESERVED -> PAID -> CONFIRMED within a few seconds; trackingNumber appears once it is CONFIRMED."
+            "description": "Returns the order with its items, or 404 application/problem+json when it does not exist or belongs to another customer. With all services running the saga moves the order PENDING -> STOCK_RESERVED -> PAID -> CONFIRMED within a few seconds; trackingNumber appears once it is CONFIRMED."
           }
         }
-      ]
+      ],
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{accessToken}}",
+            "type": "string"
+          }
+        ]
+      }
     },
     {
       "name": "Inventory Service",

@@ -291,7 +291,7 @@ class OrderSagaIntegrationTest {
     private UUID createOrder() {
         when(inventoryClient.getProducts(any())).thenReturn(
                 Map.of(PRODUCT_ID, new InventoryProduct(PRODUCT_ID, new BigDecimal("10.50"), "EUR", 100)));
-        return orderService.createOrder(new CreateOrderRequest(UUID.randomUUID(),
+        return orderService.createOrder(UUID.randomUUID(), new CreateOrderRequest(
                 List.of(new OrderItemRequest(PRODUCT_ID, 2)))).id();
     }
 

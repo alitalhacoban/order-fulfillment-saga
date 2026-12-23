@@ -43,6 +43,7 @@ import static org.mockito.Mockito.when;
 class OrderServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-12-07T10:15:30Z");
+    private static final UUID CUSTOMER_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
 
     @Mock
     private OrderRepository orderRepository;
@@ -70,9 +71,10 @@ class OrderServiceTest {
                 keyboardId, product(keyboardId, "10.50", "EUR", 100),
                 mouseId, product(mouseId, "5.00", "EUR", 100)));
 
-        OrderResponse response = orderService.createOrder(request(
+        OrderResponse response = orderService.createOrder(CUSTOMER_ID, request(
                 new OrderItemRequest(keyboardId, 2), new OrderItemRequest(mouseId, 1)));
 
+        assertThat(response.customerId()).isEqualTo(CUSTOMER_ID);
         assertThat(response.status()).isEqualTo(OrderStatus.PENDING);
         assertThat(response.currency()).isEqualTo("EUR");
         assertThat(response.totalAmount()).isEqualByComparingTo("26.00");
@@ -89,7 +91,7 @@ class OrderServiceTest {
         UUID productId = UUID.randomUUID();
         CreateOrderRequest request = request(new OrderItemRequest(productId, 1), new OrderItemRequest(productId, 2));
 
-        assertThatThrownBy(() -> orderService.createOrder(request))
+        assertThatThrownBy(() -> orderService.createOrder(CUSTOMER_ID, request))
                 .isInstanceOf(InvalidOrderException.class)
                 .hasMessageContaining(productId.toString());
         verifyNoInteractions(inventoryClient, orderRepository, orderSagaOrchestrator);
@@ -100,7 +102,7 @@ class OrderServiceTest {
         UUID productId = UUID.randomUUID();
         when(inventoryClient.getProducts(Set.of(productId))).thenReturn(Map.of());
 
-        assertThatThrownBy(() -> orderService.createOrder(request(new OrderItemRequest(productId, 1))))
+        assertThatThrownBy(() -> orderService.createOrder(CUSTOMER_ID, request(new OrderItemRequest(productId, 1))))
                 .isInstanceOf(OrderRejectedException.class)
                 .hasMessage("Product " + productId + " not found");
         verifyNoInteractions(orderRepository, orderSagaOrchestrator);
@@ -112,7 +114,7 @@ class OrderServiceTest {
         when(inventoryClient.getProducts(Set.of(productId)))
                 .thenReturn(Map.of(productId, product(productId, "49.99", "EUR", 3)));
 
-        assertThatThrownBy(() -> orderService.createOrder(request(new OrderItemRequest(productId, 4))))
+        assertThatThrownBy(() -> orderService.createOrder(CUSTOMER_ID, request(new OrderItemRequest(productId, 4))))
                 .isInstanceOf(OrderRejectedException.class)
                 .hasMessage("Insufficient stock for product " + productId + ": requested 4, available 3");
         verifyNoInteractions(orderRepository, orderSagaOrchestrator);
@@ -126,7 +128,7 @@ class OrderServiceTest {
                 euroProductId, product(euroProductId, "10.00", "EUR", 10),
                 dollarProductId, product(dollarProductId, "10.00", "USD", 10)));
 
-        assertThatThrownBy(() -> orderService.createOrder(request(
+        assertThatThrownBy(() -> orderService.createOrder(CUSTOMER_ID, request(
                 new OrderItemRequest(euroProductId, 1), new OrderItemRequest(dollarProductId, 1))))
                 .isInstanceOf(OrderRejectedException.class)
                 .hasMessage("All products in an order must have the same currency");
@@ -139,18 +141,18 @@ class OrderServiceTest {
         when(inventoryClient.getProducts(Set.of(productId)))
                 .thenThrow(new InventoryUnavailableException(Status.UNAVAILABLE.asRuntimeException()));
 
-        assertThatThrownBy(() -> orderService.createOrder(request(new OrderItemRequest(productId, 1))))
+        assertThatThrownBy(() -> orderService.createOrder(CUSTOMER_ID, request(new OrderItemRequest(productId, 1))))
                 .isInstanceOf(InventoryUnavailableException.class);
         verifyNoInteractions(orderRepository, orderSagaOrchestrator);
     }
 
     @Test
     void getOrder_existingId_returnsMappedOrder() {
-        Order order = Order.create(UUID.randomUUID(), "EUR", NOW);
+        Order order = Order.create(CUSTOMER_ID, "EUR", NOW);
         order.addItem(UUID.randomUUID(), 1, new BigDecimal("4.00"));
-        when(orderRepository.findWithItemsById(order.getId())).thenReturn(Optional.of(order));
+        when(orderRepository.findWithItemsByIdAndCustomerId(order.getId(), CUSTOMER_ID)).thenReturn(Optional.of(order));
 
-        OrderResponse response = orderService.getOrder(order.getId());
+        OrderResponse response = orderService.getOrder(CUSTOMER_ID, order.getId());
 
         assertThat(response.id()).isEqualTo(order.getId());
         assertThat(response.items()).hasSize(1);
@@ -159,15 +161,15 @@ class OrderServiceTest {
     @Test
     void getOrder_unknownId_throwsOrderNotFoundException() {
         UUID orderId = UUID.randomUUID();
-        when(orderRepository.findWithItemsById(orderId)).thenReturn(Optional.empty());
+        when(orderRepository.findWithItemsByIdAndCustomerId(orderId, CUSTOMER_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> orderService.getOrder(orderId))
+        assertThatThrownBy(() -> orderService.getOrder(CUSTOMER_ID, orderId))
                 .isInstanceOf(OrderNotFoundException.class)
                 .hasMessageContaining(orderId.toString());
     }
 
     private CreateOrderRequest request(OrderItemRequest... items) {
-        return new CreateOrderRequest(UUID.randomUUID(), List.of(items));
+        return new CreateOrderRequest(List.of(items));
     }
 
     private InventoryProduct product(UUID id, String unitPrice, String currency, int availableQuantity) {

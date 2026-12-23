@@ -23,9 +23,10 @@ import java.util.UUID;
 @Component
 public class OrderMapper {
 
-    public Order toEntity(CreateOrderRequest request, Map<UUID, InventoryProduct> products, Instant now) {
+    public Order toEntity(
+            UUID customerId, CreateOrderRequest request, Map<UUID, InventoryProduct> products, Instant now) {
         String currency = products.get(request.items().getFirst().productId()).currency();
-        Order order = Order.create(request.customerId(), currency, now);
+        Order order = Order.create(customerId, currency, now);
         for (OrderItemRequest item : request.items()) {
             order.addItem(item.productId(), item.quantity(), products.get(item.productId()).unitPrice());
         }

@@ -96,7 +96,7 @@ class DeadLetterIntegrationTest {
         UUID productId = UUID.randomUUID();
         when(inventoryClient.getProducts(any())).thenReturn(
                 Map.of(productId, new InventoryProduct(productId, new BigDecimal("10.00"), "EUR", 100)));
-        UUID orderId = orderService.createOrder(new CreateOrderRequest(UUID.randomUUID(),
+        UUID orderId = orderService.createOrder(UUID.randomUUID(), new CreateOrderRequest(
                 List.of(new OrderItemRequest(productId, 1)))).id();
 
         ProducerRecord<String, String> record = new ProducerRecord<>(Topics.INVENTORY_STOCK_RESERVED_REPLY,

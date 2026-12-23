@@ -21,6 +21,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaAdmin;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.AopTestUtils;
@@ -38,6 +39,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -48,11 +50,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = "outbox.publisher.enabled=false")
 class OrderApiIntegrationTest {
 
+    private static final UUID CUSTOMER_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final UUID PRODUCT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final UUID SECOND_PRODUCT_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
     private static final String CREATE_REQUEST = """
             {
-              "customerId": "11111111-1111-1111-1111-111111111111",
+              "customerId": "99999999-9999-9999-9999-999999999999",
               "items": [
                 {"productId": "22222222-2222-2222-2222-222222222222", "quantity": 2},
                 {"productId": "33333333-3333-3333-3333-333333333333", "quantity": 1}
@@ -93,13 +96,16 @@ class OrderApiIntegrationTest {
 
     @Test
     void createOrder_validRequest_persistsOrderAndReserveStockOutboxMessage() throws Exception {
-        String body = mockMvc.perform(post("/orders").contentType(MediaType.APPLICATION_JSON).content(CREATE_REQUEST))
+        String body = mockMvc.perform(post("/orders").with(customer(CUSTOMER_ID))
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_REQUEST))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         UUID orderId = UUID.fromString(jsonMapper.readTree(body).get("id").asString());
 
         assertThat(countRows("orders")).isEqualTo(1);
         assertThat(countRows("order_item")).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject("SELECT customer_id FROM orders WHERE id = ?", UUID.class, orderId))
+                .isEqualTo(CUSTOMER_ID);
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT total_amount FROM orders WHERE id = ?", BigDecimal.class, orderId))
                 .isEqualByComparingTo("26.00");
@@ -125,12 +131,13 @@ class OrderApiIntegrationTest {
 
     @Test
     void getOrder_afterCreate_returnsSameOrder() throws Exception {
-        String body = mockMvc.perform(post("/orders").contentType(MediaType.APPLICATION_JSON).content(CREATE_REQUEST))
+        String body = mockMvc.perform(post("/orders").with(customer(CUSTOMER_ID))
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_REQUEST))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         JsonNode created = jsonMapper.readTree(body);
 
-        mockMvc.perform(get("/orders/{id}", created.get("id").asString()))
+        mockMvc.perform(get("/orders/{id}", created.get("id").asString()).with(customer(CUSTOMER_ID)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(created.get("id").asString()))
                 .andExpect(jsonPath("$.status").value("PENDING"))
@@ -139,8 +146,20 @@ class OrderApiIntegrationTest {
     }
 
     @Test
+    void getOrder_otherCustomersOrder_returnsNotFound() throws Exception {
+        String body = mockMvc.perform(post("/orders").with(customer(CUSTOMER_ID))
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_REQUEST))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        mockMvc.perform(get("/orders/{id}", jsonMapper.readTree(body).get("id").asString())
+                        .with(customer(UUID.randomUUID())))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void getOrder_unknownId_returnsNotFound() throws Exception {
-        mockMvc.perform(get("/orders/{id}", UUID.randomUUID()))
+        mockMvc.perform(get("/orders/{id}", UUID.randomUUID()).with(customer(CUSTOMER_ID)))
                 .andExpect(status().isNotFound());
     }
 
@@ -150,7 +169,8 @@ class OrderApiIntegrationTest {
         doThrow(new IllegalStateException("outbox unavailable"))
                 .when(spyTarget).save(anyString(), anyString(), any(UUID.class), any(MessageEnvelope.class));
 
-        mockMvc.perform(post("/orders").contentType(MediaType.APPLICATION_JSON).content(CREATE_REQUEST))
+        mockMvc.perform(post("/orders").with(customer(CUSTOMER_ID))
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_REQUEST))
                 .andExpect(status().isInternalServerError());
 
         assertThat(countRows("orders")).isZero();
@@ -163,7 +183,8 @@ class OrderApiIntegrationTest {
     void createOrder_insufficientStock_returnsUnprocessableAndPersistsNothing() throws Exception {
         stubInventory(1);
 
-        mockMvc.perform(post("/orders").contentType(MediaType.APPLICATION_JSON).content(CREATE_REQUEST))
+        mockMvc.perform(post("/orders").with(customer(CUSTOMER_ID))
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_REQUEST))
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.title").value("Order rejected"));
 
@@ -176,6 +197,10 @@ class OrderApiIntegrationTest {
         Map<String, TopicDescription> topics = kafkaAdmin.describeTopics(Topics.INVENTORY_RESERVE_STOCK_COMMAND);
 
         assertThat(topics.get(Topics.INVENTORY_RESERVE_STOCK_COMMAND).partitions()).hasSize(3);
+    }
+
+    private static JwtRequestPostProcessor customer(UUID customerId) {
+        return jwt().jwt(token -> token.subject(customerId.toString()));
     }
 
     private void stubInventory(int availableQuantity) {

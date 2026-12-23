@@ -16,6 +16,9 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     @EntityGraph(attributePaths = "items")
     Optional<Order> findWithItemsById(UUID id);
 
+    @EntityGraph(attributePaths = "items")
+    Optional<Order> findWithItemsByIdAndCustomerId(UUID id, UUID customerId);
+
     @NativeQuery("""
             SELECT * FROM orders
             WHERE status IN ('PENDING', 'STOCK_RESERVED', 'PAID')

@@ -6,8 +6,7 @@ payment is taken and shipping is started, all coordinated as a distributed trans
 
 > **Status: work in progress.** Done: the four business services, the saga orchestrator with compensation
 > and timeouts, transactional outbox and inbox, Kafka retry with dead letter topics, the gRPC price/stock
-> lookup, `api-gateway` routing, and a local Keycloak realm that issues tokens. Planned: JWT validation in the
-> gateway, `notification-service`, architecture diagram.
+> lookup, `api-gateway` routing, and JWT security with Keycloak. Planned: `notification-service`, architecture diagram.
 
 ## Goals
 
@@ -175,12 +174,13 @@ Stop with `docker compose down` (data is kept in named volumes); add `-v` to wip
 
 The `order-fulfillment` realm is imported from `keycloak/order-fulfillment-realm.json` with a `postman` client and a
 demo user `customer` (password: `KEYCLOAK_DEMO_PASSWORD` in `.env`). The user's id, and so the token's `sub`, equals
-the `customerId` used in the examples. The gateway does not check tokens yet.
+the `customerId` of the orders they create. Tokens expire after 5 minutes.
 
 ```bash
 set -a; . ./.env; set +a
-curl -s http://localhost:8180/realms/order-fulfillment/protocol/openid-connect/token \
-  -d grant_type=password -d client_id=postman -d username=customer --data-urlencode "password=$KEYCLOAK_DEMO_PASSWORD"
+TOKEN=$(curl -s http://localhost:8180/realms/order-fulfillment/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=postman -d username=customer --data-urlencode "password=$KEYCLOAK_DEMO_PASSWORD" \
+  | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
 ```
 
 The password grant is only meant for this local client. Keycloak has no volume: the realm file is the source of
@@ -212,7 +212,8 @@ All services can run at the same time; each has its own HTTP port (override with
 | `shipping-service` | `8084` | |
 
 `api-gateway` has no database and does not read `.env`. Its targets default to the ports above; override them with
-`ORDER_SERVICE_URL` / `INVENTORY_SERVICE_URL`.
+`ORDER_SERVICE_URL` / `INVENTORY_SERVICE_URL`. `api-gateway` and `order-service` accept tokens issued by
+`http://localhost:8180/realms/order-fulfillment`; override it with `KEYCLOAK_ISSUER_URI`.
 
 `order-service` calls inventory over gRPC at `localhost:9082` by default; override with `INVENTORY_GRPC_HOST` /
 `INVENTORY_GRPC_PORT`. Inventory must be running to create orders.
@@ -224,26 +225,30 @@ and can be overridden with `<SERVICE>_DB_HOST` / `<SERVICE>_DB_PORT` (e.g. `ORDE
 
 Clients use the gateway at `http://localhost:8080`:
 
-| Path | Service |
-|---|---|
-| `/orders/**` | `order-service` |
-| `/products/**` | `inventory-service` |
+| Path | Service | Access |
+|---|---|---|
+| `/orders/**` | `order-service` | Access token required |
+| `/products/**` | `inventory-service` | `GET` is public |
+
+Send the token as `Authorization: Bearer <token>` (see [Keycloak](#keycloak)). A missing or invalid token returns
+`401`; `503` means the signing keys could not be loaded from Keycloak. Both the gateway and `order-service`
+validate the token, so calling port `8081` directly needs one as well. The other services do not check tokens.
 
 Paths and service responses, including errors, pass through unchanged. The gateway itself returns `503` when a
 service is unreachable (connect timeout `2s`), `504` when it does not respond within `10s` and `404` for an unknown
-path, all as `application/problem+json`. It never retries, since repeating `POST /orders` could create a second
+path (`401` without a token), all as `application/problem+json`. It never retries, since repeating `POST /orders` could create a second
 order; after a `504` the order may already have been created.
 
 ### Order Service
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/orders` | Creates a `PENDING` order and starts the saga (`ReserveStockCommand` via the outbox). Returns `201` with a `Location` header |
-| `GET` | `/orders/{id}` | Returns the order with its items and status; `trackingNumber` is present once the order is `CONFIRMED` |
+| `POST` | `/orders` | Creates a `PENDING` order for the token's owner (`sub`) and starts the saga (`ReserveStockCommand` via the outbox). Returns `201` with a `Location` header |
+| `GET` | `/orders/{id}` | Returns the order with its items and status; `trackingNumber` is present once the order is `CONFIRMED`. Another customer's order returns `404` |
 
 ```bash
-curl -i -X POST http://localhost:8080/orders -H 'Content-Type: application/json' -d '{
-  "customerId": "11111111-1111-1111-1111-111111111111",
+curl -i -X POST http://localhost:8080/orders \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
   "items": [{"productId": "22222222-2222-2222-2222-222222222222", "quantity": 2}]
 }'
 ```
@@ -295,7 +300,8 @@ An unknown `sort` property returns `400`.
 Import `postman/order-fulfillment-saga.postman_collection.json` and `postman/local.postman_environment.json`,
 then select the `order-fulfillment-saga (local)` environment. All API requests go through the gateway (`gatewayUrl`).
 **Get Token** stores a Keycloak access token in `accessToken`; set the `password` variable to
-`KEYCLOAK_DEMO_PASSWORD` first.
+`KEYCLOAK_DEMO_PASSWORD` first and run it again when the token expires. The Order Service requests use that token;
+**Create Order - missing token** shows the `401`.
 **Create Order** stores the new id in `orderId`
 for **Get Order**. **Create Order - insufficient stock** shows the `422` stock pre-check and
 **Create Order - validation error** a `400` with field errors. **List Products** shows the seeded products and their

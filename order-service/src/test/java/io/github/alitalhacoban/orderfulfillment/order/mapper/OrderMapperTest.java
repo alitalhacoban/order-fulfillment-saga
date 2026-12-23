@@ -32,14 +32,14 @@ class OrderMapperTest {
         UUID customerId = UUID.randomUUID();
         UUID firstProductId = UUID.randomUUID();
         UUID secondProductId = UUID.randomUUID();
-        CreateOrderRequest request = new CreateOrderRequest(customerId, List.of(
+        CreateOrderRequest request = new CreateOrderRequest(List.of(
                 new OrderItemRequest(firstProductId, 2),
                 new OrderItemRequest(secondProductId, 1)));
         Map<UUID, InventoryProduct> products = Map.of(
                 firstProductId, new InventoryProduct(firstProductId, new BigDecimal("10.50"), "EUR", 100),
                 secondProductId, new InventoryProduct(secondProductId, new BigDecimal("5.00"), "EUR", 100));
 
-        Order order = mapper.toEntity(request, products, NOW);
+        Order order = mapper.toEntity(customerId, request, products, NOW);
 
         assertThat(order.getId()).isNotNull();
         assertThat(order.getCustomerId()).isEqualTo(customerId);

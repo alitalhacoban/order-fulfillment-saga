@@ -197,7 +197,7 @@ class SagaTimeoutIntegrationTest {
         UUID productId = UUID.randomUUID();
         when(inventoryClient.getProducts(any())).thenReturn(
                 Map.of(productId, new InventoryProduct(productId, new BigDecimal("10.50"), "EUR", 100)));
-        return orderService.createOrder(new CreateOrderRequest(UUID.randomUUID(),
+        return orderService.createOrder(UUID.randomUUID(), new CreateOrderRequest(
                 List.of(new OrderItemRequest(productId, 2)))).id();
     }
 

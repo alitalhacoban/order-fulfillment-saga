@@ -33,6 +33,7 @@ class GatewayRoutingTest {
     private static final String REJECTED_ORDER = """
             {"title":"Order rejected","status":422,"detail":"Insufficient stock"}""";
 
+    private static final TestTokenIssuer TOKEN_ISSUER = new TestTokenIssuer();
     private static final CountDownLatch SHUTDOWN = new CountDownLatch(1);
     private static final HttpServer ORDER_SERVICE = startServer(GatewayRoutingTest::handleOrderRequest);
     private static final HttpServer INVENTORY_SERVICE = startServer(
@@ -45,6 +46,7 @@ class GatewayRoutingTest {
 
     @DynamicPropertySource
     static void serviceUrls(DynamicPropertyRegistry registry) {
+        registry.add("KEYCLOAK_ISSUER_URI", TOKEN_ISSUER::issuerUri);
         registry.add("ORDER_SERVICE_URL", () -> url(ORDER_SERVICE.getAddress().getPort()));
         registry.add("INVENTORY_SERVICE_URL", () -> url(INVENTORY_SERVICE.getAddress().getPort()));
         registry.add("spring.cloud.gateway.server.webmvc.routes-map.stopped-service.uri", () -> url(unusedPort()));
@@ -61,6 +63,7 @@ class GatewayRoutingTest {
         SHUTDOWN.countDown();
         ORDER_SERVICE.stop(0);
         INVENTORY_SERVICE.stop(0);
+        TOKEN_ISSUER.stop();
     }
 
     @Test
@@ -125,14 +128,19 @@ class GatewayRoutingTest {
     }
 
     private HttpResponse<String> get(String path) throws Exception {
-        return send(HttpRequest.newBuilder(URI.create(url(port) + path)).build());
+        return send(authorizedRequest(path).build());
     }
 
     private HttpResponse<String> post(String path, String body) throws Exception {
-        return send(HttpRequest.newBuilder(URI.create(url(port) + path))
+        return send(authorizedRequest(path)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build());
+    }
+
+    private HttpRequest.Builder authorizedRequest(String path) {
+        return HttpRequest.newBuilder(URI.create(url(port) + path))
+                .header("Authorization", "Bearer " + TOKEN_ISSUER.validToken("customer"));
     }
 
     private HttpResponse<String> send(HttpRequest request) throws Exception {

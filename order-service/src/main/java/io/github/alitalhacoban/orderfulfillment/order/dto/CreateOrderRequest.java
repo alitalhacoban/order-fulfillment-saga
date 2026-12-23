@@ -7,10 +7,8 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 
 import java.util.List;
-import java.util.UUID;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record CreateOrderRequest(
-        @JsonProperty("customerId") @NotNull UUID customerId,
         @JsonProperty("items") @NotEmpty List<@NotNull @Valid OrderItemRequest> items) {
 }
