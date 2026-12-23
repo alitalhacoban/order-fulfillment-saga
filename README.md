@@ -6,7 +6,8 @@ payment is taken and shipping is started, all coordinated as a distributed trans
 
 > **Status: work in progress.** Done: the four business services, the saga orchestrator with compensation
 > and timeouts, transactional outbox and inbox, Kafka retry with dead letter topics, the gRPC price/stock
-> lookup, and `api-gateway` routing. Planned: Keycloak (JWT) security, `notification-service`, architecture diagram.
+> lookup, `api-gateway` routing, and a local Keycloak realm that issues tokens. Planned: JWT validation in the
+> gateway, `notification-service`, architecture diagram.
 
 ## Goals
 
@@ -130,9 +131,7 @@ Defaults from `application.properties`:
 
 Java 21, Spring Boot 4.1, Maven (multi-module), PostgreSQL (database per service), Liquibase,
 Spring Data JPA, Apache Kafka (KRaft), Spring gRPC, Spring Cloud Gateway (WebMVC, Spring Cloud 2025.1), JUnit 5,
-Mockito, Testcontainers, Docker Compose.
-
-Planned: Keycloak.
+Mockito, Testcontainers, Keycloak, Docker Compose.
 
 ## Prerequisites
 
@@ -166,8 +165,31 @@ docker compose up -d --wait
 | `inventory-db` | `localhost:5434` | |
 | `payment-db` | `localhost:5435` | |
 | `shipping-db` | `localhost:5436` | |
+| Keycloak | http://localhost:8180 | Admin console account in `.env` |
+
+If your `.env` predates Keycloak, copy the `KEYCLOAK_*` lines from `.env.example`.
 
 Stop with `docker compose down` (data is kept in named volumes); add `-v` to wipe all data.
+
+### Keycloak
+
+The `order-fulfillment` realm is imported from `keycloak/order-fulfillment-realm.json` with a `postman` client and a
+demo user `customer` (password: `KEYCLOAK_DEMO_PASSWORD` in `.env`). The user's id, and so the token's `sub`, equals
+the `customerId` used in the examples. The gateway does not check tokens yet.
+
+```bash
+set -a; . ./.env; set +a
+curl -s http://localhost:8180/realms/order-fulfillment/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=postman -d username=customer --data-urlencode "password=$KEYCLOAK_DEMO_PASSWORD"
+```
+
+The password grant is only meant for this local client. Keycloak has no volume: the realm file is the source of
+truth, and changes made in the admin console are lost when the container is recreated. Apply changes to the realm
+file or the passwords with:
+
+```bash
+docker compose up -d --force-recreate --wait keycloak
+```
 
 ### Running a Service
 
@@ -271,7 +293,9 @@ An unknown `sort` property returns `400`.
 ### Postman
 
 Import `postman/order-fulfillment-saga.postman_collection.json` and `postman/local.postman_environment.json`,
-then select the `order-fulfillment-saga (local)` environment. All requests go through the gateway (`gatewayUrl`).
+then select the `order-fulfillment-saga (local)` environment. All API requests go through the gateway (`gatewayUrl`).
+**Get Token** stores a Keycloak access token in `accessToken`; set the `password` variable to
+`KEYCLOAK_DEMO_PASSWORD` first.
 **Create Order** stores the new id in `orderId`
 for **Get Order**. **Create Order - insufficient stock** shows the `422` stock pre-check and
 **Create Order - validation error** a `400` with field errors. **List Products** shows the seeded products and their

@@ -6,6 +6,76 @@
   },
   "item": [
     {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Get Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('token belongs to the demo customer', function () {",
+                  "    const claims = JSON.parse(atob(pm.response.json().access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));",
+                  "    pm.expect(claims.sub).to.eql(pm.environment.get('customerId'));",
+                  "    pm.expect(claims.iss).to.eql(pm.environment.get('keycloakUrl') + '/realms/order-fulfillment');",
+                  "});",
+                  "pm.environment.set('accessToken', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "postman",
+                  "type": "text"
+                },
+                {
+                  "key": "username",
+                  "value": "{{username}}",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{password}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakUrl}}/realms/order-fulfillment/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "realms",
+                "order-fulfillment",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            },
+            "description": "Requests an access token for the demo customer from Keycloak and stores it in the accessToken environment variable. Set the password environment variable to KEYCLOAK_DEMO_PASSWORD from .env first. The services do not check the token yet."
+          }
+        }
+      ]
+    },
+    {
       "name": "Order Service",
       "item": [
         {
