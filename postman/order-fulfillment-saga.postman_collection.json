@@ -20,7 +20,7 @@
                   "    pm.response.to.have.status(201);",
                   "});",
                   "pm.test('Location header points to the order', function () {",
-                  "    pm.expect(pm.response.headers.get('Location')).to.include('/orders/' + pm.response.json().id);",
+                  "    pm.expect(pm.response.headers.get('Location')).to.eql(pm.environment.get('gatewayUrl') + '/orders/' + pm.response.json().id);",
                   "});",
                   "pm.test('order is PENDING', function () {",
                   "    pm.expect(pm.response.json().status).to.eql('PENDING');",
@@ -52,9 +52,9 @@
               }
             },
             "url": {
-              "raw": "{{orderServiceUrl}}/orders",
+              "raw": "{{gatewayUrl}}/orders",
               "host": [
-                "{{orderServiceUrl}}"
+                "{{gatewayUrl}}"
               ],
               "path": [
                 "orders"
@@ -97,9 +97,9 @@
               }
             },
             "url": {
-              "raw": "{{orderServiceUrl}}/orders",
+              "raw": "{{gatewayUrl}}/orders",
               "host": [
-                "{{orderServiceUrl}}"
+                "{{gatewayUrl}}"
               ],
               "path": [
                 "orders"
@@ -142,9 +142,9 @@
               }
             },
             "url": {
-              "raw": "{{orderServiceUrl}}/orders",
+              "raw": "{{gatewayUrl}}/orders",
               "host": [
-                "{{orderServiceUrl}}"
+                "{{gatewayUrl}}"
               ],
               "path": [
                 "orders"
@@ -181,9 +181,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{orderServiceUrl}}/orders/{{orderId}}",
+              "raw": "{{gatewayUrl}}/orders/{{orderId}}",
               "host": [
-                "{{orderServiceUrl}}"
+                "{{gatewayUrl}}"
               ],
               "path": [
                 "orders",
@@ -222,9 +222,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{inventoryServiceUrl}}/products?page=0&size=20&sort=sku",
+              "raw": "{{gatewayUrl}}/products?page=0&size=20&sort=sku",
               "host": [
-                "{{inventoryServiceUrl}}"
+                "{{gatewayUrl}}"
               ],
               "path": [
                 "products"
@@ -267,9 +267,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{inventoryServiceUrl}}/products?sort=bogus",
+              "raw": "{{gatewayUrl}}/products?sort=bogus",
               "host": [
-                "{{inventoryServiceUrl}}"
+                "{{gatewayUrl}}"
               ],
               "path": [
                 "products"

@@ -5,8 +5,8 @@ payment is taken and shipping is started, all coordinated as a distributed trans
 **Saga Orchestration** pattern.
 
 > **Status: work in progress.** Done: the four business services, the saga orchestrator with compensation
-> and timeouts, transactional outbox and inbox, Kafka retry with dead letter topics, and the gRPC price/stock
-> lookup. Planned: `api-gateway`, Keycloak (JWT) security, `notification-service`, architecture diagram.
+> and timeouts, transactional outbox and inbox, Kafka retry with dead letter topics, the gRPC price/stock
+> lookup, and `api-gateway` routing. Planned: Keycloak (JWT) security, `notification-service`, architecture diagram.
 
 ## Goals
 
@@ -18,6 +18,7 @@ payment is taken and shipping is started, all coordinated as a distributed trans
 
 | Service | Responsibility |
 |---|---|
+| `api-gateway` | Single entry point, routes requests to the services |
 | `order-service` | Order lifecycle and the saga orchestrator |
 | `inventory-service` | Products, stock reservation and release |
 | `payment-service` | Mock payment and refund |
@@ -30,7 +31,7 @@ Shared modules:
 | `common-events` | Kafka message contracts: metadata, envelope, header names, topic names |
 | `grpc-contracts` | gRPC `.proto` definitions and generated stubs (inventory `ProductService`) |
 
-Planned: `api-gateway` and `notification-service`.
+Planned: `notification-service`.
 
 Outbox and inbox infrastructure is not shared: each service keeps its own copy in its `messaging` package.
 
@@ -128,9 +129,10 @@ Defaults from `application.properties`:
 ## Tech Stack
 
 Java 21, Spring Boot 4.1, Maven (multi-module), PostgreSQL (database per service), Liquibase,
-Spring Data JPA, Apache Kafka (KRaft), Spring gRPC, JUnit 5, Mockito, Testcontainers, Docker Compose.
+Spring Data JPA, Apache Kafka (KRaft), Spring gRPC, Spring Cloud Gateway (WebMVC, Spring Cloud 2025.1), JUnit 5,
+Mockito, Testcontainers, Docker Compose.
 
-Planned: Spring Cloud Gateway (Spring Cloud 2025.1) and Keycloak.
+Planned: Keycloak.
 
 ## Prerequisites
 
@@ -181,12 +183,14 @@ All services can run at the same time; each has its own HTTP port (override with
 
 | Service | HTTP port | gRPC port |
 |---|---|---|
+| `api-gateway` | `8080` | |
 | `order-service` | `8081` | |
 | `inventory-service` | `8082` | `9082` (override with `GRPC_SERVER_PORT`) |
 | `payment-service` | `8083` | |
 | `shipping-service` | `8084` | |
 
-Port `8080` is reserved for the planned `api-gateway`.
+`api-gateway` has no database and does not read `.env`. Its targets default to the ports above; override them with
+`ORDER_SERVICE_URL` / `INVENTORY_SERVICE_URL`.
 
 `order-service` calls inventory over gRPC at `localhost:9082` by default; override with `INVENTORY_GRPC_HOST` /
 `INVENTORY_GRPC_PORT`. Inventory must be running to create orders.
@@ -196,7 +200,19 @@ and can be overridden with `<SERVICE>_DB_HOST` / `<SERVICE>_DB_PORT` (e.g. `ORDE
 
 ## API
 
-### Order Service (`http://localhost:8081`)
+Clients use the gateway at `http://localhost:8080`:
+
+| Path | Service |
+|---|---|
+| `/orders/**` | `order-service` |
+| `/products/**` | `inventory-service` |
+
+Paths and service responses, including errors, pass through unchanged. The gateway itself returns `503` when a
+service is unreachable (connect timeout `2s`), `504` when it does not respond within `10s` and `404` for an unknown
+path, all as `application/problem+json`. It never retries, since repeating `POST /orders` could create a second
+order; after a `504` the order may already have been created.
+
+### Order Service
 
 | Method | Path | Description |
 |---|---|---|
@@ -204,7 +220,7 @@ and can be overridden with `<SERVICE>_DB_HOST` / `<SERVICE>_DB_PORT` (e.g. `ORDE
 | `GET` | `/orders/{id}` | Returns the order with its items and status; `trackingNumber` is present once the order is `CONFIRMED` |
 
 ```bash
-curl -i -X POST http://localhost:8081/orders -H 'Content-Type: application/json' -d '{
+curl -i -X POST http://localhost:8080/orders -H 'Content-Type: application/json' -d '{
   "customerId": "11111111-1111-1111-1111-111111111111",
   "items": [{"productId": "22222222-2222-2222-2222-222222222222", "quantity": 2}]
 }'
@@ -218,14 +234,14 @@ With all four services running, the saga drives the order to `CONFIRMED` (with a
 `order.order-confirmed.event.v1`) or, on failure, through compensation to `CANCELLED` / `CANCELLATION_FAILED`;
 see [Saga](#saga). `GET /orders/{id}` returns whichever status the order is currently in, including `CANCELLING`.
 
-### Inventory Service (`http://localhost:8082`)
+### Inventory Service
 
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/products` | Lists products with price and available stock. Paged: `page`, `size` (default `20`), `sort` (default `sku`) |
 
 ```bash
-curl -i 'http://localhost:8082/products?page=0&size=20&sort=sku'
+curl -i 'http://localhost:8080/products?page=0&size=20&sort=sku'
 ```
 
 The database is seeded with sample products (EUR). Their ids are fixed, so the order example above
@@ -255,7 +271,8 @@ An unknown `sort` property returns `400`.
 ### Postman
 
 Import `postman/order-fulfillment-saga.postman_collection.json` and `postman/local.postman_environment.json`,
-then select the `order-fulfillment-saga (local)` environment. **Create Order** stores the new id in `orderId`
+then select the `order-fulfillment-saga (local)` environment. All requests go through the gateway (`gatewayUrl`).
+**Create Order** stores the new id in `orderId`
 for **Get Order**. **Create Order - insufficient stock** shows the `422` stock pre-check and
 **Create Order - validation error** a `400` with field errors. **List Products** shows the seeded products and their
 stock; **List Products - invalid sort** shows the `400` for an unknown sort property.
